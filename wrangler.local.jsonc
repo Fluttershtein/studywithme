@@ -1,0 +1,23 @@
+{
+  // Local development only: workerd + local D1 + Sign in with Freebuff development client.
+  "name": "studywithme-local",
+  "main": "worker/dist/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "FREEBUFF_CLIENT_ID": "ba1310df-2e89-40f5-b554-ebdc64e6d893",
+    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
+    "APP_ORIGIN": "http://localhost:8787"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studywithme-local",
+      "database_id": "e4dd27fd-47a8-45e5-8671-ae1e4b1e77c9"
+    }
+  ]
+}
