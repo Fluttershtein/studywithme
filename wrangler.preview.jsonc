@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "studywithme-preview",
   "main": "worker/dist/index.js",
@@ -9,7 +9,7 @@
     "run_worker_first": true
   },
   "vars": {
-    "APP_ORIGIN": "https://studywithme-preview.workers.dev"
+    "APP_ORIGIN": "https://studywithme-preview.anasbekotajonov129-5e3.workers.dev"
   },
   "d1_databases": [
     {
@@ -19,3 +19,4 @@
     }
   ]
 }
+

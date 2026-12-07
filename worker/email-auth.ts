@@ -1,4 +1,4 @@
-const ITERATIONS = 310_000;
+const ITERATIONS = 100_000;
 const SESSION_DAYS = 30;
 const COOKIE_NAME = "swm_session";
 
