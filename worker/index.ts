@@ -7,6 +7,7 @@ type Env = {
   DB: any;
   ASSETS: { fetch(request: Request): Promise<Response> };
   APP_ORIGIN: string;
+  OWNER_SETUP_TOKEN?: string;
 };
 
 // The only account that can see and use the admin panel. Everything else
@@ -132,7 +133,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v1";
+const SCHEMA_MARKER = "schema_ready_v2";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
@@ -521,8 +522,26 @@ app.post("/api/auth/register", async (c) => {
   if (name.length < 2) return privateJson({ error: "Ism kamida 2 ta belgidan iborat bo'lsin." }, 400);
   const existingCredential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
   if (existingCredential) return privateJson({ error: "Bu email allaqachon ro'yxatdan o'tgan." }, 409);
-  const existingUser = await c.env.DB.prepare("SELECT id FROM users WHERE LOWER(email) = ?").bind(email).first();
-  if (existingUser) return privateJson({ error: "Bu email eski hisobga tegishli. Hisobni xavfsiz ko'chirish kerak." }, 409);
+  const existingUser = await c.env.DB.prepare("SELECT * FROM users WHERE LOWER(email) = ?").bind(email).first() as UserRow | null;
+  if (existingUser) {
+    const isOwnerSetup = email === "anasbekotajonov129@gmail.com" &&
+      !!c.env.OWNER_SETUP_TOKEN &&
+      typeof body.ownerSetupToken === "string" &&
+      body.ownerSetupToken.length >= 32 &&
+      body.ownerSetupToken === c.env.OWNER_SETUP_TOKEN;
+    if (!isOwnerSetup) return privateJson({ error: "Bu email eski hisobga tegishli. Hisobni tiklash kaliti kerak." }, 409);
+    const alreadyUsed = await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'owner_setup_used_v1'").first();
+    if (alreadyUsed) return privateJson({ error: "Sayt egasi hisobini tiklash kaliti allaqachon ishlatilgan." }, 409);
+    const passwordData = await hashPassword(password);
+    const createdAt = iso();
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(existingUser.id, email, passwordData.salt, passwordData.hash, createdAt, createdAt),
+      c.env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(existingUser.id),
+      c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt),
+    ]);
+    const token = await createSession(c.env, existingUser.id);
+    return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+  }
   const userId = crypto.randomUUID();
   const passwordData = await hashPassword(password);
   const createdAt = iso();
