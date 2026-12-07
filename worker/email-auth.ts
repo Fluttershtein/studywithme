@@ -40,8 +40,8 @@ export function validateCredentials(email: string, password: string): string | n
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return "Email manzili noto'g'ri.";
   }
-  if (password.length < 12 || password.length > 128) {
-    return "Parol kamida 12 ta belgidan iborat bo'lishi kerak.";
+  if (password.length < 8 || password.length > 128) {
+    return "Parol kamida 8 ta belgidan iborat bo'lishi kerak.";
   }
   return null;
 }
