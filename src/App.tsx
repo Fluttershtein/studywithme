@@ -137,14 +137,6 @@ export default function App() {
               </form>
             </div>
           </div>
-          <details className="support-card">
-            <summary><span>Yordam va qo'llab-quvvatlash</span><span className="support-chevron">⌄</span></summary>
-            <div className="support-links">
-              <a href="tel:+998992700128">+998 99 270 01 28</a>
-              <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
-              <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
-            </div>
-          </details>
         </div>
       </aside>
 
@@ -164,6 +156,14 @@ export default function App() {
             </span>
           </div>
           <div className="topbar-right">
+            <details className="topbar-support">
+              <summary><span>Yordam</span><span className="support-chevron">⌄</span></summary>
+              <div className="support-links">
+                <a href="tel:+998992700128">+998 99 270 01 28</a>
+                <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
+                <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
+              </div>
+            </details>
             <span className="mini-pill streak">
               <Icon name="flame" size={15} /> {state.streak}
             </span>
