@@ -1,14 +1,11 @@
 import { Hono } from "hono";
-import { isSameOriginRequest, type FreebuffUser } from "@freebuff/auth";
-import { authFor, resolveUser } from "./auth";
+import { resolveUser, type AuthUser } from "./auth";
 import { battleBank } from "../shared/questions";
 import { clearSessionCookie, createSession, getSessionUserId, hashPassword, normalizeEmail, revokeSession, sessionCookie, validateCredentials, verifyPassword } from "./email-auth";
 
 type Env = {
   DB: any;
   ASSETS: { fetch(request: Request): Promise<Response> };
-  FREEBUFF_CLIENT_ID: string;
-  FREEBUFF_ISSUER?: string;
   APP_ORIGIN: string;
 };
 
@@ -191,14 +188,8 @@ async function applySchema(db: any) {
 
   // One-time sync: admin role belongs to the owner email only. This also
   // demotes accounts created under the old "first user becomes admin" rule.
-  const ownerSynced = await db.prepare("SELECT value FROM meta WHERE key = ?").bind("owner_email_v1").first();
-  if (!ownerSynced) {
-    await db.prepare("UPDATE users SET role = 'student' WHERE role = 'admin' AND (email IS NULL OR LOWER(email) <> ?)")
-      .bind(OWNER_EMAIL)
-      .run();
-    await db.prepare("UPDATE users SET role = 'admin' WHERE LOWER(email) = ?").bind(OWNER_EMAIL).run();
-    await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind("owner_email_v1", iso()).run();
-  }
+  // Do not infer administrator rights from an email address. Existing roles are
+  // retained; new registrations are always students until owner setup is verified.
 
   // Mark the database as fully set up so later isolates skip all of the above.
   await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind(SCHEMA_MARKER, iso()).run();
@@ -232,7 +223,7 @@ const colorFor = (id: string) => COLORS[[...id].reduce((n, ch) => n + ch.charCod
 const privateJson = (data: unknown, status = 200) =>
   Response.json(data as any, { status, headers: { "Cache-Control": "private, no-store" } });
 
-async function ensureUser(env: Env, u: FreebuffUser): Promise<UserRow> {
+async function ensureUser(env: Env, u: AuthUser): Promise<UserRow> {
   const found = (await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(u.sub).first()) as UserRow | null;
   if (found) {
     // Keep the stored email in sync and derive the role from it, so the role
@@ -240,7 +231,7 @@ async function ensureUser(env: Env, u: FreebuffUser): Promise<UserRow> {
     // A session without the email claim keeps the last known address instead
     // of wiping it.
     const email = u.email ?? found.email;
-    const role = isOwnerEmail(email) ? "admin" : "student";
+    const role = found.role;
     if (found.role !== role || (!!u.email && found.email !== u.email)) {
       await env.DB.prepare("UPDATE users SET role = ?, email = ? WHERE id = ?")
         .bind(role, email ?? null, found.id)
@@ -250,7 +241,7 @@ async function ensureUser(env: Env, u: FreebuffUser): Promise<UserRow> {
     return found;
   }
   const name = clean(u.name, 40) || `O'quvchi-${u.sub.slice(0, 4)}`;
-  const role = isOwnerEmail(u.email) ? "admin" : "student";
+  const role = "student";
   await env.DB.prepare(
     "INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,?,0,250,0,NULL,?,?,?)"
   )
@@ -493,11 +484,11 @@ app.use("/api/*", async (c, next) => {
   // lag behind the actual host (e.g. previews), which would otherwise block
   // every state-changing request such as sending a chat message.
   const requestOrigin = new URL(c.req.url).origin;
-  const secFetchSite = c.req.raw.headers.get("sec-fetch-site");
-  const originOk =
-    isSameOriginRequest(c.req.raw, requestOrigin) ||
-    isSameOriginRequest(c.req.raw, c.env.APP_ORIGIN) ||
-    secFetchSite === "same-origin";
+  const origin = c.req.raw.headers.get("Origin");
+  const referer = c.req.raw.headers.get("Referer");
+  const originOk = origin
+    ? origin === requestOrigin
+    : !!referer && new URL(referer).origin === requestOrigin;
   if (isWrite && !originOk) {
     return c.json({ error: "So'rov boshqa saytdan yuborilgan" }, 403);
   }
@@ -1457,12 +1448,9 @@ app.delete("/api/admin/battle-questions/:id", async (c) => {
 app.all("/api/*", (c) => c.json({ error: "API yo'li topilmadi" }, 404));
 
 function buildApp(request: Request, env: Env) {
-  const auth = authFor(request, env);
-  return auth.wrap(async (req: Request, runtimeEnv: Env) => {
-    const url = new URL(req.url);
-    if (url.pathname.startsWith("/api/")) return app.fetch(req, runtimeEnv);
-    return runtimeEnv.ASSETS.fetch(req);
-  });
+  const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/")) return app.fetch(request, env);
+  return env.ASSETS.fetch(request);
 }
 
 export default {
