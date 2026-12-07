@@ -121,12 +121,11 @@ export async function checkAuthRateLimit(
   request: Request,
   env: PasswordAuthEnv,
   scope: string,
-  identity: string,
   limit: number,
   windowMs: number
 ): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const source = new TextEncoder().encode(`${scope}|${normalizeEmail(identity)}|${ip}`);
+  const source = new TextEncoder().encode(`${scope}|${ip}`);
   const keyDigest = await crypto.subtle.digest("SHA-256", source);
   const key = toBase64Url(new Uint8Array(keyDigest));
   const now = Date.now();
