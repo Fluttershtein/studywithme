@@ -372,6 +372,11 @@ function LessonVideo({
               if (duration > 0) {
                 durationRef.current = duration;
                 setVideoDuration(duration);
+                const resumeAt = Math.min(initial?.watched ?? 0, duration);
+                if (resumeAt > 3) {
+                  event.target.seekTo?.(resumeAt, true);
+                  setCurrentTime(resumeAt);
+                }
                 tickRef.current = Date.now();
                 onProgress({ watched: watchedRef.current, duration });
               }
