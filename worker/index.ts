@@ -8,6 +8,8 @@ type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
   APP_ORIGIN: string;
   OWNER_SETUP_TOKEN?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 };
 
 // Admin privileges are preserved for existing users and can only be granted
@@ -135,7 +137,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v5";
+const SCHEMA_MARKER = "schema_ready_v6";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
@@ -574,6 +576,105 @@ app.post("/api/auth/login", async (c) => {
   if (!valid) return privateJson({ error: "Email yoki parol noto'g'ri." }, 401);
   const token = await createSession(c.env, credential.user_id);
   return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
+});
+
+
+// Password reset tokens are random, short-lived, single-use, and only their
+// SHA-256 hashes are stored in D1.
+function resetToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function resetTokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+app.post("/api/auth/forgot-password", async (c) => {
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "forgot-password", 5, 60 * 60 * 1000);
+  if (!rate.allowed) {
+    return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), {
+      status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) }
+    });
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const email = normalizeEmail(body.email);
+  const genericMessage = "Agar bu email ro'yxatdan o'tgan bo'lsa, parolni tiklash havolasi yuborildi.";
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+    return privateJson({ ok: true, message: genericMessage });
+  }
+
+  const credential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string } | null;
+  if (!credential) return privateJson({ ok: true, message: genericMessage });
+
+  if (!c.env.RESEND_API_KEY || !c.env.RESEND_FROM_EMAIL) {
+    return privateJson({ error: "Email yuborish xizmati hali sozlanmagan." }, 503);
+  }
+
+  const token = resetToken();
+  const tokenHash = await resetTokenHash(token);
+  const nowMs = Date.now();
+  const expiresAt = nowMs + 30 * 60 * 1000;
+  await c.env.DB.prepare("DELETE FROM auth_password_resets WHERE user_id = ? AND used_at IS NULL").bind(credential.user_id).run();
+  await c.env.DB.prepare(
+    "INSERT INTO auth_password_resets (token_hash,user_id,expires_at,created_at,used_at) VALUES (?,?,?,?,NULL)"
+  ).bind(tokenHash, credential.user_id, expiresAt, iso(nowMs)).run();
+
+  const origin = new URL(c.env.APP_ORIGIN).origin;
+  const resetUrl = new URL("/reset-password", origin);
+  resetUrl.searchParams.set("token", token);
+  const escapedUrl = resetUrl.toString().replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const emailResponse = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${c.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: c.env.RESEND_FROM_EMAIL,
+      to: [email],
+      subject: "StudyWithMe — parolni tiklash",
+      text: `StudyWithMe hisobingiz parolini yangilash uchun ushbu havolani oching: ${resetUrl.toString()} . Havola 30 daqiqa amal qiladi. Agar bu so'rovni siz yubormagan bo'lsangiz, xatni e'tiborsiz qoldiring.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#172033"><h2>StudyWithMe parolini tiklash</h2><p>Hisobingiz uchun yangi parol o'rnatish uchun quyidagi tugmani bosing.</p><p><a href="${escapedUrl}" style="display:inline-block;background:#7657ff;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">Parolni tiklash</a></p><p>Havola 30 daqiqa amal qiladi. Agar bu so'rovni siz yubormagan bo'lsangiz, xatni e'tiborsiz qoldiring.</p></div>`
+    })
+  });
+
+  if (!emailResponse.ok) {
+    await c.env.DB.prepare("DELETE FROM auth_password_resets WHERE token_hash = ?").bind(tokenHash).run();
+    return privateJson({ error: "Email yuborilmadi. Birozdan keyin qayta urinib ko'ring." }, 502);
+  }
+  return privateJson({ ok: true, message: genericMessage });
+});
+
+app.post("/api/auth/reset-password", async (c) => {
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "reset-password", 10, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), {
+      status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) }
+    });
+  }
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const token = String(body.token ?? "");
+  const password = String(body.password ?? "");
+  if (!/^[a-f0-9]{64}$/.test(token)) return privateJson({ error: "Tiklash havolasi noto'g'ri yoki muddati o'tgan." }, 400);
+  if (password.length < 8 || password.length > 128) return privateJson({ error: "Parol kamida 8 ta belgidan iborat bo'lishi kerak." }, 400);
+
+  const hashed = await hashPassword(password);
+  const tokenHash = await resetTokenHash(token);
+  const nowMs = Date.now();
+  const reset = await c.env.DB.prepare(
+    "UPDATE auth_password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id"
+  ).bind(nowMs, tokenHash, nowMs).first() as { user_id: string } | null;
+  if (!reset?.user_id) return privateJson({ error: "Tiklash havolasi noto'g'ri yoki muddati o'tgan." }, 400);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE auth_credentials SET password_salt = ?, password_hash = ?, updated_at = ? WHERE user_id = ?")
+      .bind(hashed.salt, hashed.hash, iso(nowMs), reset.user_id),
+    c.env.DB.prepare("DELETE FROM auth_sessions WHERE user_id = ?").bind(reset.user_id),
+    c.env.DB.prepare("DELETE FROM auth_password_resets WHERE user_id = ? AND used_at IS NULL").bind(reset.user_id)
+  ]);
+  return privateJson({ ok: true, message: "Parolingiz muvaffaqiyatli yangilandi. Endi tizimga kiring." });
 });
 
 app.post("/api/auth/logout", async (c) => {
