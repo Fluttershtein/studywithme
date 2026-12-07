@@ -4080,6 +4080,40 @@ video {
   font-size: 12px;
 }
 .support-card { margin-top: 12px; padding: 0; overflow: hidden; }
+.topbar-support {
+  position: relative;
+  flex: 0 0 auto;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: rgba(255,255,255,.035);
+  color: var(--text);
+  font-size: 12.5px;
+  z-index: 40;
+}
+.topbar-support > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.topbar-support > summary::-webkit-details-marker { display: none; }
+.topbar-support[open] > summary .support-chevron { transform: rotate(180deg); }
+.topbar-support .support-links {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(270px, calc(100vw - 32px));
+  padding: 13px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: #11111d;
+  box-shadow: 0 16px 40px rgba(0,0,0,.38);
+}
+
 .support-card summary,
 .auth-support summary {
   display: flex;
