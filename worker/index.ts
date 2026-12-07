@@ -12,10 +12,6 @@ type Env = {
 // The only account that can see and use the admin panel. Everything else
 // (roles included) is derived from the Freebuff account email on the server,
 // so the owner can never be lost or claimed by someone else.
-const OWNER_EMAIL = "anasbekotajonov129@gmail.com";
-const isOwnerEmail = (email?: string | null) =>
-  !!email && email.trim().toLowerCase() === OWNER_EMAIL;
-
 type UserRow = {
   id: string;
   name: string;
