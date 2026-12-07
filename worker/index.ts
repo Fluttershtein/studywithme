@@ -1666,6 +1666,10 @@ app.all("/api/*", (c) => c.json({ error: "API yo'li topilmadi" }, 404));
 async function buildApp(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname.startsWith("/api/")) return app.fetch(request, env);
+  // Serve the SPA entry point for the password-reset deep link so React can read its token query.
+  if (url.pathname === "/reset-password") {
+    return env.ASSETS.fetch(new Request(new URL("/", url.origin), request));
+  }
   return env.ASSETS.fetch(request);
 }
 
