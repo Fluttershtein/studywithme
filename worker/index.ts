@@ -607,7 +607,7 @@ app.post("/api/auth/forgot-password", async (c) => {
   const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
   const email = normalizeEmail(body.email);
   const genericMessage = "Agar bu email ro'yxatdan o'tgan bo'lsa, parolni tiklash havolasi yuborildi.";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return privateJson({ ok: true, message: genericMessage });
   }
 
