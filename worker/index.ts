@@ -10,9 +10,8 @@ type Env = {
   OWNER_SETUP_TOKEN?: string;
 };
 
-// The only account that can see and use the admin panel. Everything else
-// (roles included) is derived from the Freebuff account email on the server,
-// so the owner can never be lost or claimed by someone else.
+// Admin privileges are preserved for existing users and can only be granted
+// during the one-time owner setup flow protected by a Worker secret.
 type UserRow = {
   id: string;
   name: string;
@@ -61,6 +60,7 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions (user_id)`,
   `CREATE TABLE IF NOT EXISTS auth_rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS auth_rate_limits_expiry ON auth_rate_limits (expires_at)`,
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '📚',
     color TEXT NOT NULL DEFAULT '#7c5cff', sort INTEGER NOT NULL DEFAULT 0)`,
@@ -134,7 +134,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v3";
+const SCHEMA_MARKER = "schema_ready_v4";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
@@ -222,8 +222,7 @@ async function ensureUser(env: Env, u: AuthUser): Promise<UserRow> {
     // Preserve the existing role and user ID. A session without an email claim
     // must not erase the stored address.
     const email = u.email ?? found.email;
-    const role = found.role;
-    if (!!u.email && found.email !== u.email) {
+      if (!!u.email && found.email !== u.email) {
       await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email ?? null, found.id).run();
       return { ...found, email: email ?? null };
     }
