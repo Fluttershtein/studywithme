@@ -210,7 +210,8 @@ export default function App() {
 }
 
 function AuthScreen() {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const initialToken = new URLSearchParams(window.location.search).get("token") || "";
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(initialToken ? "reset" : "login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -222,16 +223,34 @@ function AuthScreen() {
     event.preventDefault();
     setBusy(true);
     setMessage("");
+    const endpoint = mode === "login" ? "/api/auth/login"
+      : mode === "register" ? "/api/auth/register"
+      : mode === "forgot" ? "/api/auth/forgot-password"
+      : "/api/auth/reset-password";
+    const body = mode === "reset"
+      ? { token: initialToken, password }
+      : mode === "forgot" ? { email } : { name, email, password, ownerSetupToken };
     try {
-      const response = await fetch(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
+      const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, ownerSetupToken }),
+        body: JSON.stringify(body),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         setMessage(result.error || "Xatolik yuz berdi. Qayta urinib ko'ring.");
+        return;
+      }
+      if (mode === "forgot") {
+        setMessage(result.message || "Agar bu email ro'yxatdan o'tgan bo'lsa, tiklash havolasi yuborildi.");
+        return;
+      }
+      if (mode === "reset") {
+        window.history.replaceState({}, "", "/");
+        setPassword("");
+        setMode("login");
+        setMessage(result.message || "Parolingiz yangilandi. Endi tizimga kiring.");
         return;
       }
       window.location.reload();
@@ -241,6 +260,10 @@ function AuthScreen() {
       setBusy(false);
     }
   }
+
+  const title = mode === "login" ? "Hisobingizga kiring"
+    : mode === "register" ? "Yangi hisob yarating"
+    : mode === "forgot" ? "Parolni tiklash" : "Yangi parol o'rnating";
 
   return (
     <div className="auth-screen">
@@ -259,20 +282,22 @@ function AuthScreen() {
         </section>
         <section className="auth-card">
           <span className="auth-card-kicker">STUDYWITHME HISOBI</span>
-          <h2>{mode === "login" ? "Hisobingizga kiring" : "Yangi hisob yarating"}</h2>
-          <p className="muted small">Email va parolingiz orqali xavfsiz kirish.</p>
-          <div className="auth-providers">
+          <h2>{title}</h2>
+          <p className="muted small">{mode === "forgot" ? "Hisobingizga ulangan email manzilini kiriting." : mode === "reset" ? "Yangi parolingiz kamida 8 ta belgidan iborat bo'lsin." : "Email va parolingiz orqali xavfsiz kirish."}</p>
+          {(mode === "login" || mode === "register") && <div className="auth-providers">
             <button type="button" className={mode === "login" ? "btn primary" : "btn"} onClick={() => { setMode("login"); setMessage(""); }}>Kirish</button>
             <button type="button" className={mode === "register" ? "btn primary" : "btn"} onClick={() => { setMode("register"); setMessage(""); }}>Ro'yxatdan o'tish</button>
-          </div>
+          </div>}
           <form onSubmit={submit} className="auth-form">
             {mode === "register" && <label className="auth-field">Ismingiz<input autoComplete="name" required minLength={2} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ismingiz" /></label>}
-            <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>
+            {mode !== "reset" && <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>}
             {mode === "register" && email.trim().toLowerCase() === "anasbekotajonov129@gmail.com" && <label className="auth-field">Sayt egasining tiklash kaliti<input type="password" autoComplete="off" value={ownerSetupToken} onChange={(e) => setOwnerSetupToken(e.target.value)} placeholder="Cloudflare secret qiymati" /></label>}
-            <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 8 ta belgi"} /></label>
-            {message && <p className="auth-error" role="alert">{message}</p>}
-            <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : "Hisob yaratish"}</button>
+            {(mode === "login" || mode === "register" || mode === "reset") && <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 8 ta belgi"} /></label>}
+            {message && <p className={mode === "forgot" && !message.startsWith("Xatolik") ? "auth-foot" : "auth-error"} role="alert">{message}</p>}
+            <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : mode === "register" ? "Hisob yaratish" : mode === "forgot" ? "Tiklash havolasini yuborish" : "Parolni yangilash"}</button>
           </form>
+          {mode === "login" && <button type="button" className="btn block" onClick={() => { setMode("forgot"); setMessage(""); }}>Parol esdan chiqdimi?</button>}
+          {(mode === "forgot" || mode === "reset") && <button type="button" className="btn block" onClick={() => { window.history.replaceState({}, "", "/"); setMode("login"); setMessage(""); setPassword(""); }}>Kirish sahifasiga qaytish</button>}
           <ul className="auth-perks">
             <li><Icon name="check" size={15} /> Progress, XP va darslaringiz hisobingizda saqlanadi</li>
             <li><Icon name="lock" size={15} /> Parolning faqat himoyalangan xesh qiymati saqlanadi</li>
