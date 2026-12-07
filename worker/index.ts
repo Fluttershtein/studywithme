@@ -612,6 +612,11 @@ app.post("/api/auth/forgot-password", async (c) => {
   }
 
   if (!c.env.RESEND_API_KEY || !c.env.RESEND_FROM_EMAIL) {
+    // Log only presence flags; never expose secret values in Worker logs.
+    console.warn("Password reset email configuration check", {
+      hasResendApiKey: Boolean(c.env.RESEND_API_KEY),
+      hasResendFromEmail: Boolean(c.env.RESEND_FROM_EMAIL),
+    });
     return privateJson({ error: "Email yuborish xizmati hali sozlanmagan." }, 503);
   }
   const credential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string } | null;
