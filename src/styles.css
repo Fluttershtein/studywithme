@@ -2788,7 +2788,8 @@ input {
   padding: 32px 18px;
   background: radial-gradient(90% 90% at 20% 0%, #1b1733 0%, #08080f 65%);
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .auth-card {
   position: relative;
