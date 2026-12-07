@@ -557,7 +557,7 @@ app.post("/api/auth/register", async (c) => {
     ...(isNewOwnerSetup ? [c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt)] : []),
   ]);
   const token = await createSession(c.env, userId);
-  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
 });
 
 app.post("/api/auth/login", async (c) => {
@@ -572,7 +572,7 @@ app.post("/api/auth/login", async (c) => {
   const valid = credential ? await verifyPassword(password, credential.password_salt, credential.password_hash) : false;
   if (!valid) return privateJson({ error: "Email yoki parol noto'g'ri." }, 401);
   const token = await createSession(c.env, credential.user_id);
-  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
 });
 
 app.post("/api/auth/logout", async (c) => {
@@ -1236,8 +1236,7 @@ app.post("/api/battle/answer", async (c) => {
 
 async function requireAdmin(c: any): Promise<UserRow | null> {
   const me = await requireUser(c);
-  // Both checks matter: the role comes from the account email, and the email
-  // check makes a manually edited role row useless without that account.
+  // Only the server-side role is checked; new signups can never set this field.
   if (!me || me.role !== "admin") return null;
   return me;
 }
