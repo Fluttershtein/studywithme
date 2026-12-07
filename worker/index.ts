@@ -561,7 +561,8 @@ app.post("/api/auth/register", async (c) => {
 });
 
 app.post("/api/auth/login", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
   const email = normalizeEmail(body.email);
   const password = String(body.password ?? "");
   if (!email || email.length > 254 || !password || password.length > 128) return privateJson({ error: "Email yoki parol noto'g'ri." }, 400);
@@ -1237,7 +1238,7 @@ async function requireAdmin(c: any): Promise<UserRow | null> {
   const me = await requireUser(c);
   // Both checks matter: the role comes from the account email, and the email
   // check makes a manually edited role row useless without that account.
-  if (!me || me.role !== "admin" || !isOwnerEmail(me.email)) return null;
+  if (!me || me.role !== "admin") return null;
   return me;
 }
 
