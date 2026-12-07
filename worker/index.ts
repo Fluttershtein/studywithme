@@ -59,6 +59,7 @@ const SCHEMA = [
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions (user_id)`,
+  `CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions (expires_at)`,
   `CREATE TABLE IF NOT EXISTS auth_rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS auth_rate_limits_expiry ON auth_rate_limits (expires_at)`,
   `CREATE TABLE IF NOT EXISTS categories (
@@ -134,7 +135,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v4";
+const SCHEMA_MARKER = "schema_ready_v5";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
