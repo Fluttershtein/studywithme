@@ -542,12 +542,25 @@ app.post("/api/auth/register", async (c) => {
     const token = await createSession(c.env, existingUser.id);
     return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
   }
+  const isNewOwnerSetup = email === "anasbekotajonov129@gmail.com" &&
+    !!c.env.OWNER_SETUP_TOKEN &&
+    typeof body.ownerSetupToken === "string" &&
+    body.ownerSetupToken.length >= 32 &&
+    body.ownerSetupToken === c.env.OWNER_SETUP_TOKEN;
+  if (email === "anasbekotajonov129@gmail.com" && !isNewOwnerSetup) {
+    return privateJson({ error: "Sayt egasi hisobini yaratish uchun maxsus tiklash kaliti kerak." }, 403);
+  }
+  if (isNewOwnerSetup) {
+    const alreadyUsed = await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'owner_setup_used_v1'").first();
+    if (alreadyUsed) return privateJson({ error: "Sayt egasi hisobini tiklash kaliti allaqachon ishlatilgan." }, 409);
+  }
   const userId = crypto.randomUUID();
   const passwordData = await hashPassword(password);
   const createdAt = iso();
   await c.env.DB.batch([
-    c.env.DB.prepare("INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,NULL,0,250,0,NULL,'student',?,?)").bind(userId, name, email, colorFor(userId), createdAt),
+    c.env.DB.prepare("INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,NULL,0,250,0,NULL,?,?,?)").bind(userId, name, email, isNewOwnerSetup ? "admin" : "student", colorFor(userId), createdAt),
     c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(userId, email, passwordData.salt, passwordData.hash, createdAt, createdAt),
+    ...(isNewOwnerSetup ? [c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt)] : []),
   ]);
   const token = await createSession(c.env, userId);
   return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
@@ -1462,7 +1475,7 @@ app.delete("/api/admin/battle-questions/:id", async (c) => {
 
 app.all("/api/*", (c) => c.json({ error: "API yo'li topilmadi" }, 404));
 
-function buildApp(request: Request, env: Env) {
+async function buildApp(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname.startsWith("/api/")) return app.fetch(request, env);
   return env.ASSETS.fetch(request);
@@ -1470,7 +1483,7 @@ function buildApp(request: Request, env: Env) {
 
 export default {
   async fetch(request: Request, env: Env, ctx: any): Promise<Response> {
-    const response = await buildApp(request, env)(request, env, ctx);
+    const response = await buildApp(request, env);
     // Some mobile networks break HTTP/3 (ERR_QUIC_PROTOCOL_ERROR). Tell the
     // browser to drop its cached QUIC route and keep using HTTP/2/TCP.
     const headers = new Headers(response.headers);
