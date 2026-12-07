@@ -4525,6 +4525,9 @@ video {
   .sidebar .nav {
     flex: 0 0 auto;
     min-height: 0;
+    height: auto;
+    max-height: none;
+    overflow-y: visible;
   }
 
   .sidebar .sidebar-foot {
