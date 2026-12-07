@@ -34,7 +34,9 @@ export type IconName =
   | "maximize"
   | "phone"
   | "instagram"
-  | "help-circle";
+  | "help-circle"
+  | "eye"
+  | "eye-off";
 
 const paths: Record<IconName, ReactNode> = {
   home: <path d="M3 10.5 12 3.2l9 7.3V20a1.5 1.5 0 0 1-1.5 1.5H14v-6.2H10v6.2H4.5A1.5 1.5 0 0 1 3 20z" />,
@@ -171,6 +173,18 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.2 1-1.8 1.3-1.8 2.7M12 17h.01" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6z" />
+      <circle cx="12" cy="12" r="2.5" />
+    </>
+  ),
+  "eye-off": (
+    <>
+      <path d="m3 3 18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6.1 0 9.5 6 9.5 6a16 16 0 0 1-3.1 3.6M6.2 6.3C3.8 8 2.5 12 2.5 12s3.4 6 9.5 6c1.2 0 2.3-.2 3.3-.6" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
     </>
   ),
 };
