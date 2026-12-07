@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studywithme",
+  "main": "worker/dist/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
+    "APP_ORIGIN": "https://studywithme.uz"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studywithme-production",
+      "database_id": "44198f94-f2c9-4672-a3f6-875739b039ee"
+    }
+  ]
+}
