@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { resolveUser, type AuthUser } from "./auth";
 import { battleBank } from "../shared/questions";
-import { clearSessionCookie, createSession, getSessionUserId, hashPassword, normalizeEmail, revokeSession, sessionCookie, validateCredentials, verifyPassword } from "./email-auth";
+import { checkAuthRateLimit, clearSessionCookie, createSession, getSessionUserId, hashPassword, normalizeEmail, revokeSession, sessionCookie, validateCredentials, verifyPassword } from "./email-auth";
 
 type Env = {
   DB: any;
@@ -60,6 +60,7 @@ const SCHEMA = [
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
     expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions (user_id)`,
+  `CREATE TABLE IF NOT EXISTS auth_rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '📚',
     color TEXT NOT NULL DEFAULT '#7c5cff', sort INTEGER NOT NULL DEFAULT 0)`,
@@ -133,7 +134,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v2";
+const SCHEMA_MARKER = "schema_ready_v3";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
@@ -504,12 +505,15 @@ app.get("/api/health", (c) => c.json({ ok: true, at: iso() }));
 // New email/password accounts are always students. Existing accounts are not
 // claimed by email alone; their IDs and data require an authenticated migration.
 app.post("/api/auth/register", async (c) => {
-  const body = await c.req.json().catch(() => ({}));
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
   const email = normalizeEmail(body.email);
   const password = String(body.password ?? "");
   const name = clean(body.name, 40);
   const invalid = validateCredentials(email, password);
   if (invalid) return privateJson({ error: invalid }, 400);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "register", email, 3, 15 * 60 * 1000);
+  if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
   if (name.length < 2) return privateJson({ error: "Ism kamida 2 ta belgidan iborat bo'lsin." }, 400);
   const existingCredential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
   if (existingCredential) return privateJson({ error: "Bu email allaqachon ro'yxatdan o'tgan." }, 409);
@@ -562,6 +566,8 @@ app.post("/api/auth/login", async (c) => {
   const email = normalizeEmail(body.email);
   const password = String(body.password ?? "");
   if (!email || email.length > 254 || !password || password.length > 128) return privateJson({ error: "Email yoki parol noto'g'ri." }, 400);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "login", email, 10, 15 * 60 * 1000);
+  if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
   const credential = await c.env.DB.prepare("SELECT user_id,password_salt,password_hash FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string; password_salt: string; password_hash: string } | null;
   const valid = credential ? await verifyPassword(password, credential.password_salt, credential.password_hash) : false;
   if (!valid) return privateJson({ error: "Email yoki parol noto'g'ri." }, 401);
