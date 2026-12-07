@@ -13,7 +13,9 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 function fromBase64(value: string): Uint8Array {
-  const binary = atob(value);
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
@@ -62,7 +64,7 @@ export async function hashPassword(password: string, salt = randomBytes(16)): Pr
 
 export async function verifyPassword(password: string, salt: string, expectedHash: string): Promise<boolean> {
   try {
-    const result = await hashPassword(password, fromBase64(salt.replace(/-/g, "+").replace(/_/g, "/")));
+    const result = await hashPassword(password, fromBase64(salt));
     const a = new TextEncoder().encode(result.hash);
     const b = new TextEncoder().encode(expectedHash);
     if (a.length !== b.length) return false;
