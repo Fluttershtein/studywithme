@@ -137,12 +137,14 @@ export default function App() {
               </form>
             </div>
           </div>
-          <section className="support-card" aria-label="Qo'llab-quvvatlash">
-            <strong>Yordam kerakmi?</strong>
-            <a href="tel:+998992700128">Telefon: +998 99 270 01 28</a>
-            <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
-            <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
-          </section>
+          <details className="support-card">
+            <summary><span>Yordam va qo'llab-quvvatlash</span><Icon name="chevron-down" size={15} /></summary>
+            <div className="support-links">
+              <a href="tel:+998992700128">+998 99 270 01 28</a>
+              <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
+              <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
+            </div>
+          </details>
         </div>
       </aside>
 
@@ -310,14 +312,17 @@ function AuthScreen() {
             <li><Icon name="lock" size={15} /> Yangi hisoblar admin huquqiga ega bo'lmaydi</li>
           </ul>
           <p className="auth-foot">Parol kamida 8 ta belgidan iborat bo'lishi kerak.</p>
+          <details className="auth-support">
+            <summary><span>Yordam va qo'llab-quvvatlash</span><Icon name="chevron-down" size={16} /></summary>
+            <div className="support-links">
+              <a href="tel:+998992700128">+998 99 270 01 28</a>
+              <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
+              <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
+            </div>
+          </details>
         </section>
       </div>
-      <section className="auth-support" aria-label="Qo'llab-quvvatlash">
-        <strong>Yordam va qo'llab-quvvatlash</strong>
-        <a href="tel:+998992700128">+998 99 270 01 28</a>
-        <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
-        <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
-      </section>
+      
       <div className="auth-glow one" /><div className="auth-glow two" />
     </div>
   );
