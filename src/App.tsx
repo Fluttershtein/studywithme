@@ -223,6 +223,7 @@ function AuthScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [verificationCode, setVerificationCode] = useState("");
   const [ownerSetupToken, setOwnerSetupToken] = useState("");
   const [message, setMessage] = useState("");
@@ -311,7 +312,7 @@ function AuthScreen() {
             {mode !== "reset" && <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} readOnly={mode === "verify"} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>}
             {mode === "verify" && <label className="auth-field">Tasdiqlash kodi<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" maxLength={6} value={verificationCode} onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" /></label>}
             {mode === "register" && email.trim().toLowerCase() === "anasbekotajonov129@gmail.com" && <label className="auth-field">Sayt egasining tiklash kaliti<input type="password" autoComplete="off" value={ownerSetupToken} onChange={(e) => setOwnerSetupToken(e.target.value)} placeholder="Cloudflare secret qiymati" /></label>}
-            {(mode === "login" || mode === "register" || mode === "reset") && <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 8 ta belgi"} /></label>}
+            {(mode === "login" || mode === "register" || mode === "reset") && <label className="auth-field">Parol<div className="auth-password-wrap"><input type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 8 ta belgi"} /><button type="button" className="auth-password-toggle" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Parolni yashirish" : "Parolni ko'rsatish"} title={showPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}><Icon name={showPassword ? "eye-off" : "eye"} size={18} /></button></div></label>}
             {message && <p className={mode === "forgot" && !message.startsWith("Xatolik") ? "auth-foot" : "auth-error"} role="alert">{message}</p>}
             <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : mode === "register" ? "Emailga kod yuborish" : mode === "verify" ? "Emailni tasdiqlash" : mode === "forgot" ? "Tiklash havolasini yuborish" : "Parolni yangilash"}</button>
           </form>
