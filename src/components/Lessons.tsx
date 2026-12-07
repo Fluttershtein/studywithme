@@ -264,6 +264,7 @@ function Player({
 type YTPlayerInstance = {
   getPlayerState?: () => number;
   getDuration?: () => number;
+  getCurrentTime?: () => number;
   playVideo?: () => void;
   pauseVideo?: () => void;
   mute?: () => void;
@@ -303,6 +304,12 @@ function loadPlayerApi(): Promise<YTNamespace> {
   return ytPromise;
 }
 
+function formatPlayerTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 function LessonVideo({
   video,
   initial,
@@ -316,6 +323,8 @@ function LessonVideo({
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(initial?.watched ?? 0);
+  const [videoDuration, setVideoDuration] = useState(initial?.duration ?? 0);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const holder = useRef<HTMLDivElement | null>(null);
   const player = useRef<YTPlayerInstance | null>(null);
@@ -362,6 +371,12 @@ function LessonVideo({
               const duration = event.target.getDuration?.() ?? 0;
               if (duration > 0) {
                 durationRef.current = duration;
+                setVideoDuration(duration);
+                const resumeAt = Math.min(initial?.watched ?? 0, duration);
+                if (resumeAt > 3) {
+                  event.target.seekTo?.(resumeAt, true);
+                  setCurrentTime(resumeAt);
+                }
                 tickRef.current = Date.now();
                 onProgress({ watched: watchedRef.current, duration });
               }
@@ -388,7 +403,12 @@ function LessonVideo({
       const current = player.current;
       if (!current || typeof current.getPlayerState !== "function") return;
       const duration = current.getDuration?.() ?? 0;
-      if (duration > 0 && Math.abs(duration - durationRef.current) > 0.5) durationRef.current = duration;
+      if (duration > 0 && Math.abs(duration - durationRef.current) > 0.5) {
+        durationRef.current = duration;
+        setVideoDuration(duration);
+      }
+      const position = current.getCurrentTime?.() ?? 0;
+      setCurrentTime(position);
 
       const at = Date.now();
       const delta = Math.max(0, Math.min(2.5, (at - tickRef.current) / 1000));
@@ -497,6 +517,22 @@ function LessonVideo({
           onChange={(e) => setVol(Number(e.target.value))}
           className="pc-volume"
           aria-label="Ovoz balandligi"
+        />
+        <span className="pc-time">{formatPlayerTime(currentTime)} / {formatPlayerTime(videoDuration)}</span>
+        <input
+          type="range"
+          className="pc-seek"
+          min={0}
+          max={Math.max(1, videoDuration)}
+          step={1}
+          value={Math.min(currentTime, videoDuration || 0)}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            player.current?.seekTo?.(next, true);
+            setCurrentTime(next);
+            tickRef.current = Date.now();
+          }}
+          aria-label="Videoni oldinga yoki orqaga surish"
         />
         <span className="pc-spacer" />
         <button type="button" className="pc-btn" onClick={fullscreen} aria-label="Katta/kichik ekran">

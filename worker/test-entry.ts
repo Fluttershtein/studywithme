@@ -17,7 +17,7 @@ setTestUserResolver(async (request) => {
   const rawEmail = request.headers.get("x-test-email") ?? cookieValue(request, "x-test-email");
   // "none" simulates a session that carries no email claim.
   const email = rawEmail === "none" ? undefined : rawEmail ?? `${id}@example.test`;
-  return { sub: id, name, email, email_verified: true };
+  return { sub: id, name, email, picture: undefined };
 });
 
 export default worker;

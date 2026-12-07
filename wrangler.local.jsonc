@@ -1,5 +1,5 @@
 {
-  // Local development only: workerd + local D1 + Sign in with Freebuff development client.
+  // Local development only: workerd + local D1 + email/password authentication.
   "name": "studywithme-local",
   "main": "worker/dist/index.js",
   "compatibility_date": "2026-11-01",
@@ -9,8 +9,6 @@
     "run_worker_first": true
   },
   "vars": {
-    "FREEBUFF_CLIENT_ID": "ba1310df-2e89-40f5-b554-ebdc64e6d893",
-    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
     "APP_ORIGIN": "http://localhost:8787"
   },
   "d1_databases": [

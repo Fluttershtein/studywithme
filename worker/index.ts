@@ -1,23 +1,19 @@
 import { Hono } from "hono";
-import { isSameOriginRequest, type FreebuffUser } from "@freebuff/auth";
-import { authFor, resolveUser } from "./auth";
+import { resolveUser, type AuthUser } from "./auth";
 import { battleBank } from "../shared/questions";
+import { checkAuthRateLimit, clearSessionCookie, createSession, getSessionUserId, hashPassword, normalizeEmail, revokeSession, sessionCookie, validateCredentials, verifyPassword } from "./email-auth";
 
 type Env = {
   DB: any;
   ASSETS: { fetch(request: Request): Promise<Response> };
-  FREEBUFF_CLIENT_ID: string;
-  FREEBUFF_ISSUER?: string;
   APP_ORIGIN: string;
+  OWNER_SETUP_TOKEN?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 };
 
-// The only account that can see and use the admin panel. Everything else
-// (roles included) is derived from the Freebuff account email on the server,
-// so the owner can never be lost or claimed by someone else.
-const OWNER_EMAIL = "anasbekotajonov129@gmail.com";
-const isOwnerEmail = (email?: string | null) =>
-  !!email && email.trim().toLowerCase() === OWNER_EMAIL;
-
+// Admin privileges are preserved for existing users and can only be granted
+// during the one-time owner setup flow protected by a Worker secret.
 type UserRow = {
   id: string;
   name: string;
@@ -57,6 +53,25 @@ const SCHEMA = [
     streak INTEGER NOT NULL DEFAULT 0, last_active TEXT,
     role TEXT NOT NULL DEFAULT 'student', color TEXT NOT NULL DEFAULT '#7c5cff',
     created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_credentials (
+    user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+    password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_email_verifications (
+    email TEXT PRIMARY KEY, name TEXT NOT NULL, password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_password_resets (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL, used_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS auth_password_resets_user ON auth_password_resets (user_id)`,
+  `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions (user_id)`,
+  `CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON auth_sessions (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS auth_rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, window_started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS auth_rate_limits_expiry ON auth_rate_limits (expires_at)`,
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '📚',
     color TEXT NOT NULL DEFAULT '#7c5cff', sort INTEGER NOT NULL DEFAULT 0)`,
@@ -130,7 +145,7 @@ function ensureSchema(db: any): Promise<void> {
     });
 }
 
-const SCHEMA_MARKER = "schema_ready_v1";
+const SCHEMA_MARKER = "schema_ready_v6";
 
 async function applySchema(db: any) {
   // Fast path for every fresh isolate: an initialized database answers this
@@ -180,17 +195,6 @@ async function applySchema(db: any) {
     await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind("battle_questions_seeded_v1", iso()).run();
   }
 
-  // One-time sync: admin role belongs to the owner email only. This also
-  // demotes accounts created under the old "first user becomes admin" rule.
-  const ownerSynced = await db.prepare("SELECT value FROM meta WHERE key = ?").bind("owner_email_v1").first();
-  if (!ownerSynced) {
-    await db.prepare("UPDATE users SET role = 'student' WHERE role = 'admin' AND (email IS NULL OR LOWER(email) <> ?)")
-      .bind(OWNER_EMAIL)
-      .run();
-    await db.prepare("UPDATE users SET role = 'admin' WHERE LOWER(email) = ?").bind(OWNER_EMAIL).run();
-    await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind("owner_email_v1", iso()).run();
-  }
-
   // Mark the database as fully set up so later isolates skip all of the above.
   await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind(SCHEMA_MARKER, iso()).run();
 }
@@ -223,25 +227,20 @@ const colorFor = (id: string) => COLORS[[...id].reduce((n, ch) => n + ch.charCod
 const privateJson = (data: unknown, status = 200) =>
   Response.json(data as any, { status, headers: { "Cache-Control": "private, no-store" } });
 
-async function ensureUser(env: Env, u: FreebuffUser): Promise<UserRow> {
+async function ensureUser(env: Env, u: AuthUser): Promise<UserRow> {
   const found = (await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(u.sub).first()) as UserRow | null;
   if (found) {
-    // Keep the stored email in sync and derive the role from it, so the role
-    // can never be granted by a request or inherited by a random sign-up.
-    // A session without the email claim keeps the last known address instead
-    // of wiping it.
+    // Preserve the existing role and user ID. A session without an email claim
+    // must not erase the stored address.
     const email = u.email ?? found.email;
-    const role = isOwnerEmail(email) ? "admin" : "student";
-    if (found.role !== role || (!!u.email && found.email !== u.email)) {
-      await env.DB.prepare("UPDATE users SET role = ?, email = ? WHERE id = ?")
-        .bind(role, email ?? null, found.id)
-        .run();
-      return { ...found, role, email: email ?? null };
+      if (!!u.email && found.email !== u.email) {
+      await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email ?? null, found.id).run();
+      return { ...found, email: email ?? null };
     }
     return found;
   }
   const name = clean(u.name, 40) || `O'quvchi-${u.sub.slice(0, 4)}`;
-  const role = isOwnerEmail(u.email) ? "admin" : "student";
+  const role = "student";
   await env.DB.prepare(
     "INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,?,0,250,0,NULL,?,?,?)"
   )
@@ -484,11 +483,11 @@ app.use("/api/*", async (c, next) => {
   // lag behind the actual host (e.g. previews), which would otherwise block
   // every state-changing request such as sending a chat message.
   const requestOrigin = new URL(c.req.url).origin;
-  const secFetchSite = c.req.raw.headers.get("sec-fetch-site");
-  const originOk =
-    isSameOriginRequest(c.req.raw, requestOrigin) ||
-    isSameOriginRequest(c.req.raw, c.env.APP_ORIGIN) ||
-    secFetchSite === "same-origin";
+  const origin = c.req.raw.headers.get("Origin");
+  const referer = c.req.raw.headers.get("Referer");
+  let refererOrigin = "";
+  try { refererOrigin = referer ? new URL(referer).origin : ""; } catch { /* reject malformed referrers */ }
+  const originOk = origin ? origin === requestOrigin : refererOrigin === requestOrigin;
   if (isWrite && !originOk) {
     return c.json({ error: "So'rov boshqa saytdan yuborilgan" }, 403);
   }
@@ -500,12 +499,279 @@ app.use("/api/*", async (c, next) => {
 });
 
 async function requireUser(c: any): Promise<UserRow | null> {
+  const sessionUserId = await getSessionUserId(c.req.raw, c.env);
+  if (sessionUserId) {
+    const row = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(sessionUserId).first() as UserRow | null;
+    if (row) return touchStreak(c.env, row);
+  }
   const fu = await resolveUser(c.req.raw, c.env);
   if (!fu) return null;
   return touchStreak(c.env, await ensureUser(c.env, fu));
 }
 
+
 app.get("/api/health", (c) => c.json({ ok: true, at: iso() }));
+
+// New email/password accounts are always students. Existing accounts are not
+// claimed by email alone; their IDs and data require an authenticated migration.
+app.post("/api/auth/register", async (c) => {
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const email = normalizeEmail(body.email);
+  const password = String(body.password ?? "");
+  const name = clean(body.name, 40);
+  const invalid = validateCredentials(email, password);
+  if (invalid) return privateJson({ error: invalid }, 400);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "register", 10, 15 * 60 * 1000);
+  if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
+  if (name.length < 2) return privateJson({ error: "Ism kamida 2 ta belgidan iborat bo'lsin." }, 400);
+  const existingCredential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
+  if (existingCredential) return privateJson({ error: "Bu email allaqachon ro'yxatdan o'tgan." }, 409);
+  const existingUser = await c.env.DB.prepare("SELECT * FROM users WHERE LOWER(email) = ?").bind(email).first() as UserRow | null;
+  if (existingUser) {
+    const isOwnerSetup = email === "anasbekotajonov129@gmail.com" &&
+      !!c.env.OWNER_SETUP_TOKEN &&
+      typeof body.ownerSetupToken === "string" &&
+      body.ownerSetupToken.length >= 32 &&
+      body.ownerSetupToken === c.env.OWNER_SETUP_TOKEN;
+    if (!isOwnerSetup) return privateJson({ error: "Bu email eski hisobga tegishli. Hisobni tiklash kaliti kerak." }, 409);
+    const alreadyUsed = await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'owner_setup_used_v1'").first();
+    if (alreadyUsed) return privateJson({ error: "Sayt egasi hisobini tiklash kaliti allaqachon ishlatilgan." }, 409);
+    const passwordData = await hashPassword(password);
+    const createdAt = iso();
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(existingUser.id, email, passwordData.salt, passwordData.hash, createdAt, createdAt),
+      c.env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(existingUser.id),
+      c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt),
+    ]);
+    const token = await createSession(c.env, existingUser.id);
+    return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
+  }
+  const isNewOwnerSetup = email === "anasbekotajonov129@gmail.com" &&
+    !!c.env.OWNER_SETUP_TOKEN &&
+    typeof body.ownerSetupToken === "string" &&
+    body.ownerSetupToken.length >= 32 &&
+    body.ownerSetupToken === c.env.OWNER_SETUP_TOKEN;
+  if (email === "anasbekotajonov129@gmail.com" && !isNewOwnerSetup) {
+    return privateJson({ error: "Sayt egasi hisobini yaratish uchun maxsus tiklash kaliti kerak." }, 403);
+  }
+  if (isNewOwnerSetup) {
+    const alreadyUsed = await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'owner_setup_used_v1'").first();
+    if (alreadyUsed) return privateJson({ error: "Sayt egasi hisobini tiklash kaliti allaqachon ishlatilgan." }, 409);
+  }
+  const passwordData = await hashPassword(password);
+  const createdAt = iso();
+
+  // The one-time owner recovery flow remains protected by OWNER_SETUP_TOKEN.
+  if (isNewOwnerSetup) {
+    const userId = crypto.randomUUID();
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,NULL,0,250,0,NULL,'admin',?,?)").bind(userId, name, email, colorFor(userId), createdAt),
+      c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(userId, email, passwordData.salt, passwordData.hash, createdAt, createdAt),
+      c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt),
+    ]);
+    const token = await createSession(c.env, userId);
+    return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
+  }
+
+  if (!c.env.RESEND_API_KEY || !c.env.RESEND_FROM_EMAIL) {
+    console.warn("Registration email configuration check", {
+      hasResendApiKey: Boolean(c.env.RESEND_API_KEY),
+      hasResendFromEmail: Boolean(c.env.RESEND_FROM_EMAIL),
+    });
+    return privateJson({ error: "Email yuborish xizmati sozlanmagan. Keyinroq qayta urinib ko'ring." }, 503);
+  }
+
+  const codeBytes = crypto.getRandomValues(new Uint8Array(4));
+  const code = String(((codeBytes[0] << 24) | (codeBytes[1] << 16) | (codeBytes[2] << 8) | codeBytes[3]) >>> 0).slice(-6).padStart(6, "0");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email + ":" + code));
+  const codeHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  await c.env.DB.prepare(
+    "INSERT INTO auth_email_verifications (email,name,password_salt,password_hash,code_hash,expires_at,attempts,created_at) VALUES (?,?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,password_salt=excluded.password_salt,password_hash=excluded.password_hash,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at"
+  ).bind(email, name, passwordData.salt, passwordData.hash, codeHash, expiresAt, createdAt).run();
+
+  const sent = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + c.env.RESEND_API_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: c.env.RESEND_FROM_EMAIL,
+      to: [email],
+      subject: "StudyWithMe — tasdiqlash kodi",
+      text: "StudyWithMe hisobingizni tasdiqlash kodi: " + code + ". Kod 10 daqiqa amal qiladi. Uni hech kimga bermang.",
+      html: "<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#172033\"><h2>StudyWithMe hisobini tasdiqlash</h2><p>Ro'yxatdan o'tishni yakunlash uchun quyidagi kodni kiriting:</p><div style=\"font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 20px;background:#f3f0ff;border-radius:12px;text-align:center;color:#7657ff\">" + code + "</div><p>Kod 10 daqiqa amal qiladi. Uni hech kimga bermang.</p></div>"
+    })
+  });
+  if (!sent.ok) {
+    await c.env.DB.prepare("DELETE FROM auth_email_verifications WHERE email = ?").bind(email).run();
+    console.error("Registration email send failed", { status: sent.status });
+    return privateJson({ error: "Tasdiqlash kodi yuborilmadi. Email manzilini tekshirib, qayta urinib ko'ring." }, 502);
+  }
+  return privateJson({ ok: true, verificationRequired: true, message: "Emailingizga 6 xonali tasdiqlash kodi yuborildi. Kod 10 daqiqa amal qiladi." });
+});
+
+app.post("/api/auth/verify-email", async (c) => {
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "verify-email", 10, 15 * 60 * 1000);
+  if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), {
+    status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) }
+  });
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const email = normalizeEmail(body.email);
+  const code = String(body.code ?? "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) {
+    return privateJson({ error: "Email yoki 6 xonali kod noto'g'ri." }, 400);
+  }
+  const pending = await c.env.DB.prepare("SELECT * FROM auth_email_verifications WHERE email = ?").bind(email).first() as any;
+  if (!pending || pending.expires_at <= Date.now() || pending.attempts >= 5) {
+    if (pending && pending.expires_at <= Date.now()) await c.env.DB.prepare("DELETE FROM auth_email_verifications WHERE email = ?").bind(email).run();
+    return privateJson({ error: "Kod noto'g'ri yoki muddati tugagan. Qayta ro'yxatdan o'ting." }, 400);
+  }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email + ":" + code));
+  const submittedHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (submittedHash !== pending.code_hash) {
+    await c.env.DB.prepare("UPDATE auth_email_verifications SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
+    return privateJson({ error: "Tasdiqlash kodi noto'g'ri." }, 400);
+  }
+  const duplicate = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
+  if (duplicate) {
+    await c.env.DB.prepare("DELETE FROM auth_email_verifications WHERE email = ?").bind(email).run();
+    return privateJson({ error: "Bu email allaqachon ro'yxatdan o'tgan." }, 409);
+  }
+  const userId = crypto.randomUUID();
+  const createdAt = iso();
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,NULL,0,250,0,NULL,'student',?,?)").bind(userId, pending.name, email, colorFor(userId), createdAt),
+    c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(userId, email, pending.password_salt, pending.password_hash, createdAt, createdAt),
+    c.env.DB.prepare("DELETE FROM auth_email_verifications WHERE email = ?").bind(email),
+  ]);
+  const token = await createSession(c.env, userId);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
+});
+
+app.post("/api/auth/login", async (c) => {
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const email = normalizeEmail(body.email);
+  const password = String(body.password ?? "");
+  if (!email || email.length > 254 || !password || password.length > 128) return privateJson({ error: "Email yoki parol noto'g'ri." }, 400);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "login", 15, 15 * 60 * 1000);
+  if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
+  const credential = await c.env.DB.prepare("SELECT user_id,password_salt,password_hash FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string; password_salt: string; password_hash: string } | null;
+  const valid = credential ? await verifyPassword(password, credential.password_salt, credential.password_hash) : false;
+  if (!valid) return privateJson({ error: "Email yoki parol noto'g'ri." }, 401);
+  const token = await createSession(c.env, credential.user_id);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
+});
+
+
+// Password reset tokens are random, short-lived, single-use, and only their
+// SHA-256 hashes are stored in D1.
+function resetToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function resetTokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+app.post("/api/auth/forgot-password", async (c) => {
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "forgot-password", 5, 60 * 60 * 1000);
+  if (!rate.allowed) {
+    return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), {
+      status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) }
+    });
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const email = normalizeEmail(body.email);
+  const genericMessage = "Agar bu email ro'yxatdan o'tgan bo'lsa, parolni tiklash havolasi yuborildi.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return privateJson({ ok: true, message: genericMessage });
+  }
+
+  if (!c.env.RESEND_API_KEY || !c.env.RESEND_FROM_EMAIL) {
+    // Log only presence flags; never expose secret values in Worker logs.
+    console.warn("Password reset email configuration check", {
+      hasResendApiKey: Boolean(c.env.RESEND_API_KEY),
+      hasResendFromEmail: Boolean(c.env.RESEND_FROM_EMAIL),
+    });
+    return privateJson({ error: "Email yuborish xizmati hali sozlanmagan." }, 503);
+  }
+  const credential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string } | null;
+  if (!credential) return privateJson({ ok: true, message: genericMessage });
+
+  const token = resetToken();
+  const tokenHash = await resetTokenHash(token);
+  const nowMs = Date.now();
+  const expiresAt = nowMs + 30 * 60 * 1000;
+  await c.env.DB.prepare("DELETE FROM auth_password_resets WHERE user_id = ? AND used_at IS NULL").bind(credential.user_id).run();
+  await c.env.DB.prepare(
+    "INSERT INTO auth_password_resets (token_hash,user_id,expires_at,created_at,used_at) VALUES (?,?,?,?,NULL)"
+  ).bind(tokenHash, credential.user_id, expiresAt, iso(nowMs)).run();
+
+  const origin = new URL(c.env.APP_ORIGIN).origin;
+  const resetUrl = new URL("/reset-password", origin);
+  resetUrl.searchParams.set("token", token);
+  const escapedUrl = resetUrl.toString().replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const emailResponse = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${c.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: c.env.RESEND_FROM_EMAIL,
+      to: [email],
+      subject: "StudyWithMe — parolni tiklash",
+      text: `StudyWithMe hisobingiz parolini yangilash uchun ushbu havolani oching: ${resetUrl.toString()} . Havola 30 daqiqa amal qiladi. Agar bu so'rovni siz yubormagan bo'lsangiz, xatni e'tiborsiz qoldiring.`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#172033"><h2>StudyWithMe parolini tiklash</h2><p>Hisobingiz uchun yangi parol o'rnatish uchun quyidagi tugmani bosing.</p><p><a href="${escapedUrl}" style="display:inline-block;background:#7657ff;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none">Parolni tiklash</a></p><p>Havola 30 daqiqa amal qiladi. Agar bu so'rovni siz yubormagan bo'lsangiz, xatni e'tiborsiz qoldiring.</p></div>`
+    })
+  });
+
+  if (!emailResponse.ok) {
+    await c.env.DB.prepare("DELETE FROM auth_password_resets WHERE token_hash = ?").bind(tokenHash).run();
+    return privateJson({ error: "Email yuborilmadi. Birozdan keyin qayta urinib ko'ring." }, 502);
+  }
+  return privateJson({ ok: true, message: genericMessage });
+});
+
+app.post("/api/auth/reset-password", async (c) => {
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "reset-password", 10, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), {
+      status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) }
+    });
+  }
+  const rawBody = await c.req.json().catch(() => ({}));
+  const body = rawBody && typeof rawBody === "object" ? rawBody as Record<string, unknown> : {};
+  const token = String(body.token ?? "");
+  const password = String(body.password ?? "");
+  if (!/^[a-f0-9]{64}$/.test(token)) return privateJson({ error: "Tiklash havolasi noto'g'ri yoki muddati o'tgan." }, 400);
+  if (password.length < 8 || password.length > 128) return privateJson({ error: "Parol kamida 8 ta belgidan iborat bo'lishi kerak." }, 400);
+
+  const hashed = await hashPassword(password);
+  const tokenHash = await resetTokenHash(token);
+  const nowMs = Date.now();
+  const reset = await c.env.DB.prepare(
+    "UPDATE auth_password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING user_id"
+  ).bind(nowMs, tokenHash, nowMs).first() as { user_id: string } | null;
+  if (!reset?.user_id) return privateJson({ error: "Tiklash havolasi noto'g'ri yoki muddati o'tgan." }, 400);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE auth_credentials SET password_salt = ?, password_hash = ?, updated_at = ? WHERE user_id = ?")
+      .bind(hashed.salt, hashed.hash, iso(nowMs), reset.user_id),
+    c.env.DB.prepare("DELETE FROM auth_sessions WHERE user_id = ?").bind(reset.user_id),
+    c.env.DB.prepare("DELETE FROM auth_password_resets WHERE user_id = ? AND used_at IS NULL").bind(reset.user_id)
+  ]);
+  return privateJson({ ok: true, message: "Parolingiz muvaffaqiyatli yangilandi. Endi tizimga kiring." });
+});
+
+app.post("/api/auth/logout", async (c) => {
+  await revokeSession(c.req.raw, c.env);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie(new URL(c.req.url).protocol === "https:") } });
+});
+
 
 // The browser reports a failed request here so a broken screen leaves a trace
 // even when the user cannot open the developer tools.
@@ -1162,9 +1428,8 @@ app.post("/api/battle/answer", async (c) => {
 
 async function requireAdmin(c: any): Promise<UserRow | null> {
   const me = await requireUser(c);
-  // Both checks matter: the role comes from the account email, and the email
-  // check makes a manually edited role row useless without that account.
-  if (!me || me.role !== "admin" || !isOwnerEmail(me.email)) return null;
+  // Only the server-side role is checked; new signups can never set this field.
+  if (!me || me.role !== "admin") return null;
   return me;
 }
 
@@ -1398,18 +1663,19 @@ app.delete("/api/admin/battle-questions/:id", async (c) => {
 
 app.all("/api/*", (c) => c.json({ error: "API yo'li topilmadi" }, 404));
 
-function buildApp(request: Request, env: Env) {
-  const auth = authFor(request, env);
-  return auth.wrap(async (req: Request, runtimeEnv: Env) => {
-    const url = new URL(req.url);
-    if (url.pathname.startsWith("/api/")) return app.fetch(req, runtimeEnv);
-    return runtimeEnv.ASSETS.fetch(req);
-  });
+async function buildApp(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/")) return app.fetch(request, env);
+  // Serve the SPA entry point for the password-reset deep link so React can read its token query.
+  if (url.pathname === "/reset-password") {
+    return env.ASSETS.fetch(new Request(new URL("/", url.origin), request));
+  }
+  return env.ASSETS.fetch(request);
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx: any): Promise<Response> {
-    const response = await buildApp(request, env)(request, env, ctx);
+    const response = await buildApp(request, env);
     // Some mobile networks break HTTP/3 (ERR_QUIC_PROTOCOL_ERROR). Tell the
     // browser to drop its cached QUIC route and keep using HTTP/2/TCP.
     const headers = new Headers(response.headers);
