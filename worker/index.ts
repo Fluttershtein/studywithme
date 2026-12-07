@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { isSameOriginRequest, type FreebuffUser } from "@freebuff/auth";
 import { authFor, resolveUser } from "./auth";
 import { battleBank } from "../shared/questions";
+import { clearSessionCookie, createSession, getSessionUserId, hashPassword, normalizeEmail, revokeSession, sessionCookie, validateCredentials, verifyPassword } from "./email-auth";
 
 type Env = {
   DB: any;
@@ -57,6 +58,14 @@ const SCHEMA = [
     streak INTEGER NOT NULL DEFAULT 0, last_active TEXT,
     role TEXT NOT NULL DEFAULT 'student', color TEXT NOT NULL DEFAULT '#7c5cff',
     created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_credentials (
+    user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+    password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS auth_sessions_user ON auth_sessions (user_id)`,
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '📚',
     color TEXT NOT NULL DEFAULT '#7c5cff', sort INTEGER NOT NULL DEFAULT 0)`,
@@ -500,12 +509,61 @@ app.use("/api/*", async (c, next) => {
 });
 
 async function requireUser(c: any): Promise<UserRow | null> {
+  const sessionUserId = await getSessionUserId(c.req.raw, c.env);
+  if (sessionUserId) {
+    const row = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(sessionUserId).first() as UserRow | null;
+    if (row) return touchStreak(c.env, row);
+  }
   const fu = await resolveUser(c.req.raw, c.env);
   if (!fu) return null;
   return touchStreak(c.env, await ensureUser(c.env, fu));
 }
 
+
 app.get("/api/health", (c) => c.json({ ok: true, at: iso() }));
+
+// New email/password accounts are always students. Existing accounts are not
+// claimed by email alone; their IDs and data require an authenticated migration.
+app.post("/api/auth/register", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = normalizeEmail(body.email);
+  const password = String(body.password ?? "");
+  const name = clean(body.name, 40);
+  const invalid = validateCredentials(email, password);
+  if (invalid) return privateJson({ error: invalid }, 400);
+  if (name.length < 2) return privateJson({ error: "Ism kamida 2 ta belgidan iborat bo'lsin." }, 400);
+  const existingCredential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
+  if (existingCredential) return privateJson({ error: "Bu email allaqachon ro'yxatdan o'tgan." }, 409);
+  const existingUser = await c.env.DB.prepare("SELECT id FROM users WHERE LOWER(email) = ?").bind(email).first();
+  if (existingUser) return privateJson({ error: "Bu email eski hisobga tegishli. Hisobni xavfsiz ko'chirish kerak." }, 409);
+  const userId = crypto.randomUUID();
+  const passwordData = await hashPassword(password);
+  const createdAt = iso();
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO users (id,name,email,picture,xp,coins,streak,last_active,role,color,created_at) VALUES (?,?,?,NULL,0,250,0,NULL,'student',?,?)").bind(userId, name, email, colorFor(userId), createdAt),
+    c.env.DB.prepare("INSERT INTO auth_credentials (user_id,email,password_salt,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)").bind(userId, email, passwordData.salt, passwordData.hash, createdAt, createdAt),
+  ]);
+  const token = await createSession(c.env, userId);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+});
+
+app.post("/api/auth/login", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const email = normalizeEmail(body.email);
+  const password = String(body.password ?? "");
+  if (!email || email.length > 254 || !password || password.length > 128) return privateJson({ error: "Email yoki parol noto'g'ri." }, 400);
+  const credential = await c.env.DB.prepare("SELECT user_id,password_salt,password_hash FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string; password_salt: string; password_hash: string } | null;
+  const valid = credential ? await verifyPassword(password, credential.password_salt, credential.password_hash) : false;
+  if (!valid) return privateJson({ error: "Email yoki parol noto'g'ri." }, 401);
+  const token = await createSession(c.env, credential.user_id);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+});
+
+app.post("/api/auth/logout", async (c) => {
+  await revokeSession(c.req.raw, c.env);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie() } });
+});
+
 
 // The browser reports a failed request here so a broken screen leaves a trace
 // even when the user cannot open the developer tools.
