@@ -81,6 +81,7 @@ export async function createSession(env: PasswordAuthEnv, userId: string): Promi
   const tokenHash = await digest(token);
   const now = Date.now();
   const expiresAt = now + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  await env.DB.prepare("DELETE FROM auth_sessions WHERE expires_at <= ?").bind(now).run();
   await env.DB.prepare(
     "INSERT INTO auth_sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)"
   ).bind(tokenHash, userId, expiresAt, new Date(now).toISOString()).run();
