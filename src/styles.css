@@ -4101,7 +4101,6 @@ video {
   white-space: nowrap;
 }
 .topbar-support > summary::-webkit-details-marker { display: none; }
-.topbar-support[open] > summary .support-chevron { transform: rotate(180deg); }
 .topbar-support .support-links {
   position: absolute;
   top: calc(100% + 10px);
@@ -4131,9 +4130,6 @@ video {
 .auth-support summary::-webkit-details-marker { display: none; }
 .support-card[open] summary svg,
 .auth-support[open] summary svg { transform: rotate(180deg); }
-.support-chevron { flex-shrink: 0; color: var(--muted); font-size: 19px; line-height: 1; transition: transform .18s ease; }
-.support-card[open] .support-chevron,
-.auth-support[open] .support-chevron { transform: rotate(180deg); }
 .support-links {
   display: flex;
   flex-direction: column;
@@ -4141,10 +4137,16 @@ video {
   padding: 0 12px 12px;
 }
 .support-links a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
   color: var(--muted);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.support-links a svg { flex: 0 0 16px; color: var(--cyan); }
+.support-links a span { min-width: 0; overflow-wrap: anywhere; }
 .support-links a:hover { color: var(--cyan); }
 .auth-support {
   width: 100%;
@@ -4167,4 +4169,26 @@ video {
   .auth-card { border-radius: 18px; }
   .auth-card h2 { font-size: 21px; }
   .auth-providers .btn { flex: 1; min-width: 0; }
+}
+
+
+/* Support menu: compact, icon-led and responsive */
+.topbar-support > summary { justify-content: center; }
+.topbar-support > summary svg { color: var(--cyan); flex: 0 0 auto; }
+.topbar-right { min-width: 0; flex-wrap: nowrap; }
+.topbar-support { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .topbar { gap: 8px; padding: 10px 10px; }
+  .topbar-right { gap: 6px; }
+  .topbar-support > summary { padding: 8px 10px; gap: 6px; }
+  .topbar-support > summary span { font-size: 12px; }
+  .mini-pill { padding: 6px 8px; gap: 4px; }
+  .mini-pill.coins { display: none; }
+  .top-avatar { flex: 0 0 auto; }
+}
+@media (max-width: 380px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .topbar-right { gap: 5px; }
+  .topbar-support > summary { padding: 7px 8px; }
+  .mini-pill.streak { padding-inline: 7px; }
 }
