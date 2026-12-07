@@ -512,7 +512,7 @@ app.post("/api/auth/register", async (c) => {
   const name = clean(body.name, 40);
   const invalid = validateCredentials(email, password);
   if (invalid) return privateJson({ error: invalid }, 400);
-  const rate = await checkAuthRateLimit(c.req.raw, c.env, "register", email, 3, 15 * 60 * 1000);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "register", 10, 15 * 60 * 1000);
   if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
   if (name.length < 2) return privateJson({ error: "Ism kamida 2 ta belgidan iborat bo'lsin." }, 400);
   const existingCredential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first();
@@ -566,7 +566,7 @@ app.post("/api/auth/login", async (c) => {
   const email = normalizeEmail(body.email);
   const password = String(body.password ?? "");
   if (!email || email.length > 254 || !password || password.length > 128) return privateJson({ error: "Email yoki parol noto'g'ri." }, 400);
-  const rate = await checkAuthRateLimit(c.req.raw, c.env, "login", email, 10, 15 * 60 * 1000);
+  const rate = await checkAuthRateLimit(c.req.raw, c.env, "login", 15, 15 * 60 * 1000);
   if (!rate.allowed) return new Response(JSON.stringify({ error: "Juda ko'p urinish bo'ldi. Keyinroq qayta urinib ko'ring." }), { status: 429, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Retry-After": String(rate.retryAfterSeconds) } });
   const credential = await c.env.DB.prepare("SELECT user_id,password_salt,password_hash FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string; password_salt: string; password_hash: string } | null;
   const valid = credential ? await verifyPassword(password, credential.password_salt, credential.password_hash) : false;
