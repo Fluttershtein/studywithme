@@ -109,10 +109,10 @@ export async function revokeSession(request: Request, env: PasswordAuthEnv): Pro
   await env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(await digest(match[1])).run();
 }
 
-export function sessionCookie(token: string): string {
-  return `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 24 * 60 * 60}`;
+export function sessionCookie(token: string, secure = true): string {
+  return `${COOKIE_NAME}=${token}; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Lax; Max-Age=${SESSION_DAYS * 24 * 60 * 60}`;
 }
 
-export function clearSessionCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+export function clearSessionCookie(secure = true): string {
+  return `${COOKIE_NAME}=; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Lax; Max-Age=0`;
 }
