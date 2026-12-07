@@ -8,10 +8,11 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "vars": {
-    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
-    "APP_ORIGIN": "https://studywithme.uz"
-  },
+ "vars": {
+  "FREEBUFF_CLIENT_ID": "420ef7e7-af23-4f0d-a262-b349d20d53e4",
+  "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
+  "APP_ORIGIN": "https://studywithme.uz"
+},
   "d1_databases": [
     {
       "binding": "DB",
