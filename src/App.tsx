@@ -269,7 +269,7 @@ function AuthScreen() {
             {mode === "register" && <label className="auth-field">Ismingiz<input autoComplete="name" required minLength={2} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ismingiz" /></label>}
             <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>
             {mode === "register" && email.trim().toLowerCase() === "anasbekotajonov129@gmail.com" && <label className="auth-field">Sayt egasining tiklash kaliti<input type="password" autoComplete="off" value={ownerSetupToken} onChange={(e) => setOwnerSetupToken(e.target.value)} placeholder="Cloudflare secret qiymati" /></label>}
-            <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 12 ta belgi"} /></label>
+            <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 8} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 8 ta belgi"} /></label>
             {message && <p className="auth-error" role="alert">{message}</p>}
             <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : "Hisob yaratish"}</button>
           </form>
@@ -278,7 +278,7 @@ function AuthScreen() {
             <li><Icon name="lock" size={15} /> Parolning faqat himoyalangan xesh qiymati saqlanadi</li>
             <li><Icon name="lock" size={15} /> Yangi hisoblar admin huquqiga ega bo'lmaydi</li>
           </ul>
-          <p className="auth-foot">Parol kamida 12 ta belgidan iborat bo'lishi kerak.</p>
+          <p className="auth-foot">Parol kamida 8 ta belgidan iborat bo'lishi kerak.</p>
         </section>
       </div>
       <div className="auth-glow one" /><div className="auth-glow two" />
