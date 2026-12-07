@@ -129,6 +129,7 @@ export async function checkAuthRateLimit(
   const keyDigest = await crypto.subtle.digest("SHA-256", source);
   const key = toBase64Url(new Uint8Array(keyDigest));
   const now = Date.now();
+  await env.DB.prepare("DELETE FROM auth_rate_limits WHERE expires_at <= ?").bind(now).run();
   const expiresAt = now + windowMs;
   await env.DB.prepare(
     `INSERT INTO auth_rate_limits (key, attempts, window_started_at, expires_at)
