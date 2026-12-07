@@ -4508,3 +4508,27 @@ video {
 .auth-password-wrap input { padding-right: 48px; }
 .auth-password-toggle { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
 .auth-password-toggle:hover { color: var(--text); background: rgba(255,255,255,.07); }
+
+
+/* ===== Mobile sidebar scrolling fix ===== */
+@media (max-width: 860px) {
+  .sidebar {
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(22px + env(safe-area-inset-bottom));
+  }
+
+  .sidebar .nav {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+
+  .sidebar .sidebar-foot {
+    flex: 0 0 auto;
+    margin-top: 14px;
+  }
+}
