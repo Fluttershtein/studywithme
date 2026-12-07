@@ -116,3 +116,30 @@ export function sessionCookie(token: string, secure = true): string {
 export function clearSessionCookie(secure = true): string {
   return `${COOKIE_NAME}=; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Lax; Max-Age=0`;
 }
+
+export async function checkAuthRateLimit(
+  request: Request,
+  env: PasswordAuthEnv,
+  scope: string,
+  identity: string,
+  limit: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const source = new TextEncoder().encode(`${scope}|${normalizeEmail(identity)}|${ip}`);
+  const keyDigest = await crypto.subtle.digest("SHA-256", source);
+  const key = toBase64Url(new Uint8Array(keyDigest));
+  const now = Date.now();
+  const expiresAt = now + windowMs;
+  await env.DB.prepare(
+    `INSERT INTO auth_rate_limits (key, attempts, window_started_at, expires_at)
+     VALUES (?, 1, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       attempts = CASE WHEN auth_rate_limits.expires_at <= ? THEN 1 ELSE auth_rate_limits.attempts + 1 END,
+       window_started_at = CASE WHEN auth_rate_limits.expires_at <= ? THEN ? ELSE auth_rate_limits.window_started_at END,
+       expires_at = CASE WHEN auth_rate_limits.expires_at <= ? THEN ? ELSE auth_rate_limits.expires_at END`
+  ).bind(key, now, expiresAt, now, now, now, now, expiresAt).run();
+  const row = await env.DB.prepare("SELECT attempts, expires_at FROM auth_rate_limits WHERE key = ?").bind(key).first() as { attempts: number; expires_at: number } | null;
+  const retryAfterSeconds = Math.max(1, Math.ceil(((row?.expires_at ?? expiresAt) - now) / 1000));
+  return { allowed: (row?.attempts ?? 0) <= limit, retryAfterSeconds };
+}
