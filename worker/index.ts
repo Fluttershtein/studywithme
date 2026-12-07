@@ -611,12 +611,11 @@ app.post("/api/auth/forgot-password", async (c) => {
     return privateJson({ ok: true, message: genericMessage });
   }
 
-  const credential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string } | null;
-  if (!credential) return privateJson({ ok: true, message: genericMessage });
-
   if (!c.env.RESEND_API_KEY || !c.env.RESEND_FROM_EMAIL) {
     return privateJson({ error: "Email yuborish xizmati hali sozlanmagan." }, 503);
   }
+  const credential = await c.env.DB.prepare("SELECT user_id FROM auth_credentials WHERE email = ?").bind(email).first() as { user_id: string } | null;
+  if (!credential) return privateJson({ ok: true, message: genericMessage });
 
   const token = resetToken();
   const tokenHash = await resetTokenHash(token);
