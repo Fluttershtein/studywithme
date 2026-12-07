@@ -69,7 +69,7 @@ export default function App() {
         <button className="btn primary" onClick={() => void refreshProfile()}>
           <Icon name="bolt" size={16} /> Qayta urinish
         </button>
-        <form action="/auth/freebuff/signout" method="post">
+        <form onSubmit={async (event) => { event.preventDefault(); await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); window.location.reload(); }}>
           <button className="reset-btn" type="submit">
             Boshqa hisob bilan kirish
           </button>
@@ -273,7 +273,7 @@ function AuthScreen() {
           </form>
           <ul className="auth-perks">
             <li><Icon name="check" size={15} /> Progress, XP va darslaringiz hisobingizda saqlanadi</li>
-            <li><Icon name="lock" size={15} /> Parol shifrlangan ko'rinishda saqlanadi</li>
+            <li><Icon name="lock" size={15} /> Parolning faqat himoyalangan xesh qiymati saqlanadi</li>
             <li><Icon name="lock" size={15} /> Yangi hisoblar admin huquqiga ega bo'lmaydi</li>
           </ul>
           <p className="auth-foot">Parol kamida 12 ta belgidan iborat bo'lishi kerak.</p>
