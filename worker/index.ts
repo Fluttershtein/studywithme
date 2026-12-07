@@ -183,11 +183,6 @@ async function applySchema(db: any) {
     await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind("battle_questions_seeded_v1", iso()).run();
   }
 
-  // One-time sync: admin role belongs to the owner email only. This also
-  // demotes accounts created under the old "first user becomes admin" rule.
-  // Do not infer administrator rights from an email address. Existing roles are
-  // retained; new registrations are always students until owner setup is verified.
-
   // Mark the database as fully set up so later isolates skip all of the above.
   await db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").bind(SCHEMA_MARKER, iso()).run();
 }
@@ -223,10 +218,8 @@ const privateJson = (data: unknown, status = 200) =>
 async function ensureUser(env: Env, u: AuthUser): Promise<UserRow> {
   const found = (await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(u.sub).first()) as UserRow | null;
   if (found) {
-    // Keep the stored email in sync and derive the role from it, so the role
-    // can never be granted by a request or inherited by a random sign-up.
-    // A session without the email claim keeps the last known address instead
-    // of wiping it.
+    // Preserve the existing role and user ID. A session without an email claim
+    // must not erase the stored address.
     const email = u.email ?? found.email;
     const role = found.role;
     if (!!u.email && found.email !== u.email) {
