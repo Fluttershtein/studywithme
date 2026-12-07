@@ -229,11 +229,9 @@ async function ensureUser(env: Env, u: AuthUser): Promise<UserRow> {
     // of wiping it.
     const email = u.email ?? found.email;
     const role = found.role;
-    if (found.role !== role || (!!u.email && found.email !== u.email)) {
-      await env.DB.prepare("UPDATE users SET role = ?, email = ? WHERE id = ?")
-        .bind(role, email ?? null, found.id)
-        .run();
-      return { ...found, role, email: email ?? null };
+    if (!!u.email && found.email !== u.email) {
+      await env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email ?? null, found.id).run();
+      return { ...found, email: email ?? null };
     }
     return found;
   }
@@ -483,9 +481,9 @@ app.use("/api/*", async (c, next) => {
   const requestOrigin = new URL(c.req.url).origin;
   const origin = c.req.raw.headers.get("Origin");
   const referer = c.req.raw.headers.get("Referer");
-  const originOk = origin
-    ? origin === requestOrigin
-    : !!referer && new URL(referer).origin === requestOrigin;
+  let refererOrigin = "";
+  try { refererOrigin = referer ? new URL(referer).origin : ""; } catch { /* reject malformed referrers */ }
+  const originOk = origin ? origin === requestOrigin : refererOrigin === requestOrigin;
   if (isWrite && !originOk) {
     return c.json({ error: "So'rov boshqa saytdan yuborilgan" }, 403);
   }
@@ -540,7 +538,7 @@ app.post("/api/auth/register", async (c) => {
       c.env.DB.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('owner_setup_used_v1',?)").bind(createdAt),
     ]);
     const token = await createSession(c.env, existingUser.id);
-    return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token) } });
+    return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": sessionCookie(token, new URL(c.req.url).protocol === "https:") } });
   }
   const isNewOwnerSetup = email === "anasbekotajonov129@gmail.com" &&
     !!c.env.OWNER_SETUP_TOKEN &&
@@ -580,7 +578,7 @@ app.post("/api/auth/login", async (c) => {
 
 app.post("/api/auth/logout", async (c) => {
   await revokeSession(c.req.raw, c.env);
-  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie() } });
+  return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie(new URL(c.req.url).protocol === "https:") } });
 });
 
 
