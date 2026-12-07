@@ -4501,3 +4501,10 @@ video {
     cursor: pointer;
   }
 }
+
+
+/* Password visibility toggle */
+.auth-password-wrap { position: relative; display: flex; align-items: center; width: 100%; }
+.auth-password-wrap input { padding-right: 48px; }
+.auth-password-toggle { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+.auth-password-toggle:hover { color: var(--text); background: rgba(255,255,255,.07); }
