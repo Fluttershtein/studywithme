@@ -4096,8 +4096,9 @@ video {
 .auth-support summary::-webkit-details-marker { display: none; }
 .support-card[open] summary svg,
 .auth-support[open] summary svg { transform: rotate(180deg); }
-.support-card summary svg,
-.auth-support summary svg { flex-shrink: 0; transition: transform .18s ease; color: var(--muted); }
+.support-chevron { flex-shrink: 0; color: var(--muted); font-size: 19px; line-height: 1; transition: transform .18s ease; }
+.support-card[open] .support-chevron,
+.auth-support[open] .support-chevron { transform: rotate(180deg); }
 .support-links {
   display: flex;
   flex-direction: column;
