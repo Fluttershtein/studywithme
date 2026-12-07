@@ -214,6 +214,7 @@ function AuthScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [ownerSetupToken, setOwnerSetupToken] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -226,7 +227,7 @@ function AuthScreen() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, ownerSetupToken }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -267,6 +268,7 @@ function AuthScreen() {
           <form onSubmit={submit} className="auth-form">
             {mode === "register" && <label className="auth-field">Ismingiz<input autoComplete="name" required minLength={2} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ismingiz" /></label>}
             <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>
+            {mode === "register" && email.trim().toLowerCase() === "anasbekotajonov129@gmail.com" && <label className="auth-field">Sayt egasining tiklash kaliti<input type="password" autoComplete="off" value={ownerSetupToken} onChange={(e) => setOwnerSetupToken(e.target.value)} placeholder="Cloudflare secret qiymati" /></label>}
             <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 12 ta belgi"} /></label>
             {message && <p className="auth-error" role="alert">{message}</p>}
             <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : "Hisob yaratish"}</button>
