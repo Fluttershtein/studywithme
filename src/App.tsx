@@ -210,111 +210,76 @@ export default function App() {
 }
 
 function AuthScreen() {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setMessage(result.error || "Xatolik yuz berdi. Qayta urinib ko'ring.");
+        return;
+      }
+      window.location.reload();
+    } catch {
+      setMessage("Server bilan bog'lanib bo'lmadi. Internetni tekshiring.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="auth-screen">
       <div className="auth-shell">
         <section className="auth-intro">
-          <div className="brand big">
-            <span className="brand-text">
-              Study<em>With</em>Me
-            </span>
-          </div>
-
-          <span className="auth-kicker">
-            <span className="live-dot" /> Haqiqiy o'quvchilar · real vaqt
-          </span>
-
-          <h1>
-            Birga o'qiymiz,
-            <br />
-            birga g'olib bo'lamiz
-          </h1>
-          <p className="auth-sub">
-            Ustozlar yuklagan video darslar, real o'quvchilar bilan jonli chat, 1v1 bellashuv va haqiqiy XP
-            reytingi — hammasi bitta hisobda saqlanadi.
-          </p>
-
+          <div className="brand big"><span className="brand-text">Study<em>With</em>Me</span></div>
+          <span className="auth-kicker"><span className="live-dot" /> Haqiqiy o'quvchilar · real vaqt</span>
+          <h1>Birga o'qiymiz,<br />birga g'olib bo'lamiz</h1>
+          <p className="auth-sub">Video darslar, jonli chat, 1v1 bellashuv va XP reytingi — hammasi bitta hisobda saqlanadi.</p>
           <ul className="auth-list">
-            <li>
-              <span className="auth-ico">
-                <Icon name="play" size={18} />
-              </span>
-              <div>
-                <strong>Video darslar va kategoriyalar</strong>
-                <p>Har bir dars qopqoq rasmi bilan. XP faqat videoni oxirigacha ko'rgandan keyin beriladi.</p>
-              </div>
-            </li>
-            <li>
-              <span className="auth-ico">
-                <Icon name="chat" size={18} />
-              </span>
-              <div>
-                <strong>Jonli umumiy chat</strong>
-                <p>Savol bering, javob oling — xabarlar real vaqtda hamma ekranida ko'rinadi.</p>
-              </div>
-            </li>
-            <li>
-              <span className="auth-ico">
-                <Icon name="swords" size={18} />
-              </span>
-              <div>
-                <strong>Haqiqiy raqib bilan 1v1</strong>
-                <p>Onlayn o'quvchi bilan bellashing, g'alaba uchun XP va tanga yig'ing.</p>
-              </div>
-            </li>
-            <li>
-              <span className="auth-ico">
-                <Icon name="trophy" size={18} />
-              </span>
-              <div>
-                <strong>Umumiy XP reytingi</strong>
-                <p>Barcha o'quvchilar orasidagi o'rningiz va darajangiz doim yangilanadi.</p>
-              </div>
-            </li>
+            <li><span className="auth-ico"><Icon name="play" size={18} /></span><div><strong>Video darslar va kategoriyalar</strong><p>Har bir darsni o'rganing va XP yig'ing.</p></div></li>
+            <li><span className="auth-ico"><Icon name="chat" size={18} /></span><div><strong>Jonli umumiy chat</strong><p>Boshqa o'quvchilar bilan fikr almashing.</p></div></li>
+            <li><span className="auth-ico"><Icon name="swords" size={18} /></span><div><strong>Haqiqiy raqib bilan 1v1</strong><p>Bellashing va mukofotlar yuting.</p></div></li>
+            <li><span className="auth-ico"><Icon name="trophy" size={18} /></span><div><strong>Umumiy XP reytingi</strong><p>O'z natijalaringizni kuzatib boring.</p></div></li>
           </ul>
         </section>
-
         <section className="auth-card">
-          <span className="auth-card-kicker">HISOB YARATISH / KIRISH</span>
-          <h2>Hisobingizga kiring</h2>
-          <p className="muted small">
-            Ro'yxatdan o'tish bepul va haqiqiy: Google, GitHub yoki Apple akkaunti bilan bir tugmada davom
-            eting. Alohida parol o'ylab topish shart emas.
-          </p>
-
-          <a
-            className="btn primary block big-btn"
-            href="/auth/freebuff/signin?returnTo=/"
-            {...(typeof window !== "undefined" && window.self !== window.top
-              ? { target: "_blank", rel: "noopener noreferrer" }
-              : {})}
-          >
-            <Icon name="user" size={18} /> Ro'yxatdan o'tish / Kirish
-            <Icon name="arrow-right" size={18} />
-          </a>
-
+          <span className="auth-card-kicker">STUDYWITHME HISOBI</span>
+          <h2>{mode === "login" ? "Hisobingizga kiring" : "Yangi hisob yarating"}</h2>
+          <p className="muted small">Email va parolingiz orqali xavfsiz kirish.</p>
           <div className="auth-providers">
-            <span>Google</span>
-            <span>GitHub</span>
-            <span>Apple</span>
+            <button type="button" className={mode === "login" ? "btn primary" : "btn"} onClick={() => { setMode("login"); setMessage(""); }}>Kirish</button>
+            <button type="button" className={mode === "register" ? "btn primary" : "btn"} onClick={() => { setMode("register"); setMessage(""); }}>Ro'yxatdan o'tish</button>
           </div>
-
+          <form onSubmit={submit} className="auth-form">
+            {mode === "register" && <label className="auth-field">Ismingiz<input autoComplete="name" required minLength={2} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ismingiz" /></label>}
+            <label className="auth-field">Email<input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></label>
+            <label className="auth-field">Parol<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "login" ? "Parolingiz" : "Kamida 12 ta belgi"} /></label>
+            {message && <p className="auth-error" role="alert">{message}</p>}
+            <button className="btn primary block big-btn" type="submit" disabled={busy}>{busy ? "Kuting..." : mode === "login" ? "Kirish" : "Hisob yaratish"}</button>
+          </form>
           <ul className="auth-perks">
-            <li>
-              <Icon name="check" size={15} /> Progress, XP va kunlik seriya hisobingizda saqlanadi
-            </li>
-            <li>
-              <Icon name="check" size={15} /> Akkaunt tasdiqlangan pochta orqali himoyalangan
-            </li>
-            <li>
-              <Icon name="lock" size={15} /> Admin panel faqat sayt egasi hisobiga ochiq
-            </li>
+            <li><Icon name="check" size={15} /> Progress, XP va darslaringiz hisobingizda saqlanadi</li>
+            <li><Icon name="lock" size={15} /> Parol shifrlangan ko'rinishda saqlanadi</li>
+            <li><Icon name="lock" size={15} /> Yangi hisoblar admin huquqiga ega bo'lmaydi</li>
           </ul>
-          <p className="auth-foot">Kirish xavfsiz OAuth orqali amalga oshiriladi.</p>
+          <p className="auth-foot">Parol kamida 12 ta belgidan iborat bo'lishi kerak.</p>
         </section>
       </div>
-      <div className="auth-glow one" />
-      <div className="auth-glow two" />
+      <div className="auth-glow one" /><div className="auth-glow two" />
     </div>
   );
 }
