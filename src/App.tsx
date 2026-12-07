@@ -130,7 +130,7 @@ export default function App() {
               <span className="muted tiny">
                 {lvl.into}/{lvl.need} XP
               </span>
-              <form action="/auth/freebuff/signout" method="post">
+              <form onSubmit={async (event) => { event.preventDefault(); await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); window.location.reload(); }}>
                 <button className="reset-btn" type="submit" title="Hisobdan chiqish">
                   Chiqish
                 </button>
