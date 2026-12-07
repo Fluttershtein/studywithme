@@ -157,11 +157,11 @@ export default function App() {
           </div>
           <div className="topbar-right">
             <details className="topbar-support">
-              <summary><span>Yordam</span><span className="support-chevron">⌄</span></summary>
+              <summary><Icon name="help-circle" size={17} /><span>Yordam</span></summary>
               <div className="support-links">
-                <a href="tel:+998992700128">+998 99 270 01 28</a>
-                <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
-                <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
+                <a href="tel:+998992700128"><Icon name="phone" size={16} /> <span>+998 99 270 01 28</span></a>
+                <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer"><Icon name="send" size={16} /> <span>Telegram: @atajanovic</span></a>
+                <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer"><Icon name="instagram" size={16} /> <span>Instagram: @atajanovvv.a7</span></a>
               </div>
             </details>
             <span className="mini-pill streak">
@@ -313,11 +313,11 @@ function AuthScreen() {
           </ul>
           <p className="auth-foot">Parol kamida 8 ta belgidan iborat bo'lishi kerak.</p>
           <details className="auth-support">
-            <summary><span>Yordam va qo'llab-quvvatlash</span><span className="support-chevron">⌄</span></summary>
+            <summary><Icon name="help-circle" size={17} /><span>Yordam va qo'llab-quvvatlash</span></summary>
             <div className="support-links">
-              <a href="tel:+998992700128">+998 99 270 01 28</a>
-              <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
-              <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer">Instagram: @atajanovvv.a7</a>
+              <a href="tel:+998992700128"><Icon name="phone" size={16} /> <span>+998 99 270 01 28</span></a>
+              <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer"><Icon name="send" size={16} /> <span>Telegram: @atajanovic</span></a>
+              <a href="https://www.instagram.com/atajanovvv.a7/" target="_blank" rel="noreferrer"><Icon name="instagram" size={16} /> <span>Instagram: @atajanovvv.a7</span></a>
             </div>
           </details>
         </section>
