@@ -138,7 +138,7 @@ export default function App() {
             </div>
           </div>
           <details className="support-card">
-            <summary><span>Yordam va qo'llab-quvvatlash</span><Icon name="chevron-down" size={15} /></summary>
+            <summary><span>Yordam va qo'llab-quvvatlash</span><span className="support-chevron">⌄</span></summary>
             <div className="support-links">
               <a href="tel:+998992700128">+998 99 270 01 28</a>
               <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
@@ -313,7 +313,7 @@ function AuthScreen() {
           </ul>
           <p className="auth-foot">Parol kamida 8 ta belgidan iborat bo'lishi kerak.</p>
           <details className="auth-support">
-            <summary><span>Yordam va qo'llab-quvvatlash</span><Icon name="chevron-down" size={16} /></summary>
+            <summary><span>Yordam va qo'llab-quvvatlash</span><span className="support-chevron">⌄</span></summary>
             <div className="support-links">
               <a href="tel:+998992700128">+998 99 270 01 28</a>
               <a href="https://t.me/atajanovic" target="_blank" rel="noreferrer">Telegram: @atajanovic</a>
