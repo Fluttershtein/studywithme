@@ -26,6 +26,7 @@ const NAV: { id: Tab; label: string; icon: IconName; badge?: string }[] = [
 ];
 
 export default function App() {
+  const previewMode = import.meta.env.MODE === "preview";
   const { state, toasts, loading, signedOut, loadError, profile, stats, refreshProfile } = useStore();
   const [tab, setTab] = useState<Tab>("home");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -52,7 +53,7 @@ export default function App() {
     );
   }
 
-  if (signedOut) {
+  if (signedOut && !previewMode) {
     return <AuthScreen />;
   }
 
@@ -69,11 +70,11 @@ export default function App() {
         <button className="btn primary" onClick={() => void refreshProfile()}>
           <Icon name="bolt" size={16} /> Qayta urinish
         </button>
-        <form action="/auth/freebuff/signout" method="post">
+        {!previewMode && <form action="/auth/freebuff/signout" method="post">
           <button className="reset-btn" type="submit">
             Boshqa hisob bilan kirish
           </button>
-        </form>
+        </form>}
       </div>
     );
   }
@@ -130,11 +131,11 @@ export default function App() {
               <span className="muted tiny">
                 {lvl.into}/{lvl.need} XP
               </span>
-              <form action="/auth/freebuff/signout" method="post">
+              {!previewMode && <form action="/auth/freebuff/signout" method="post">
                 <button className="reset-btn" type="submit" title="Hisobdan chiqish">
                   Chiqish
                 </button>
-              </form>
+              </form>}
             </div>
           </div>
         </div>
