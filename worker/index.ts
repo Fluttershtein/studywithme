@@ -1101,7 +1101,7 @@ async function battleState(env: Env, battleId: string, me: UserRow) {
     env.DB.prepare("SELECT id,name,picture,color,xp FROM users WHERE id = ?").bind(b.a_id).first(),
     env.DB.prepare("SELECT id,name,picture,color,xp FROM users WHERE id = ?").bind(b.b_id).first(),
   ]);
-  const bq = (await env.DB.prepare("SELECT id, q, options FROM battle_questions WHERE id = ?").bind(ids[index]).first()) as { id: string; q: string; options: string } | null;
+  const bq = index < 5 ? (await env.DB.prepare("SELECT id, q, options FROM battle_questions WHERE id = ?").bind(ids[index]).first()) as { id: string; q: string; options: string } | null : null;
   const current = index < 5 && bq ? { id: bq.id, q: bq.q, options: JSON.parse(bq.options), subject: "" } : undefined;
   const myAnswer = current
     ? answers.find((x) => x.user_id === me.id && x.q_index === index)
@@ -1153,7 +1153,7 @@ app.post("/api/battle/answer", async (c) => {
   )
     .bind(id, me.id, index, choice, correct, now())
     .run();
-  if (index === 4) await settleBattle(c.env, id);
+  // Battle is settled by battleState after the fifth question timer ends.
   const state = await battleState(c.env, id, me);
   return privateJson(state);
 });
