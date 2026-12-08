@@ -9,6 +9,7 @@ type Env = {
   FREEBUFF_CLIENT_ID: string;
   FREEBUFF_ISSUER?: string;
   APP_ORIGIN: string;
+  PREVIEW_MODE?: string;
 };
 
 // The only account that can see and use the admin panel. Everything else
@@ -500,6 +501,15 @@ app.use("/api/*", async (c, next) => {
 });
 
 async function requireUser(c: any): Promise<UserRow | null> {
+  if (c.env.PREVIEW_MODE === "true") {
+    const previewIdentity = {
+      sub: "studywithme-preview-demo",
+      name: "Preview Student",
+      email: null,
+      picture: null,
+    } as FreebuffUser;
+    return touchStreak(c.env, await ensureUser(c.env, previewIdentity));
+  }
   const fu = await resolveUser(c.req.raw, c.env);
   if (!fu) return null;
   return touchStreak(c.env, await ensureUser(c.env, fu));
@@ -1399,12 +1409,15 @@ app.delete("/api/admin/battle-questions/:id", async (c) => {
 app.all("/api/*", (c) => c.json({ error: "API yo'li topilmadi" }, 404));
 
 function buildApp(request: Request, env: Env) {
-  const auth = authFor(request, env);
-  return auth.wrap(async (req: Request, runtimeEnv: Env) => {
+  const handler = async (req: Request, runtimeEnv: Env) => {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/api/")) return app.fetch(req, runtimeEnv);
     return runtimeEnv.ASSETS.fetch(req);
-  });
+  };
+  // Preview is a public demo environment with a single isolated demo user.
+  // Production continues to use the unchanged Freebuff authentication flow.
+  if (env.PREVIEW_MODE === "true") return handler;
+  return authFor(request, env).wrap(handler);
 }
 
 export default {
