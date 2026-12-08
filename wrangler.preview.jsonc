@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studywithme-preview",
+  "main": "worker/dist/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "vars": {
+    "APP_ORIGIN": "https://studywithme-preview.anasbekotajonov129-5e3.workers.dev",
+    "RESEND_FROM_EMAIL": "StudyWithMe <noreply@send.studywithme.uz>"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studywithme-preview",
+      "database_id": "f6acaf1c-8d36-4d6a-9430-e32a677384a4"
+    }
+  ]
+}
