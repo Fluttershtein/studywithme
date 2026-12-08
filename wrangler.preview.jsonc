@@ -10,7 +10,8 @@
   },
   "vars": {
     "APP_ORIGIN": "https://studywithme-preview.anasbekotajonov129-5e3.workers.dev",
-    "RESEND_FROM_EMAIL": "StudyWithMe <noreply@send.studywithme.uz>"
+    "RESEND_FROM_EMAIL": "StudyWithMe <noreply@send.studywithme.uz>",
+    "PREVIEW_MODE": "true"
   },
   "d1_databases": [
     {
