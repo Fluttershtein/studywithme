@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && npm run build:worker",
+    "build:preview": "tsc --noEmit && vite build --mode preview && npm run build:worker",
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "build:worker": "esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=worker/dist/index.js",
